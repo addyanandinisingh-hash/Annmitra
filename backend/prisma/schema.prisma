@@ -1,0 +1,324 @@
+// Annmitra - Farmer Direct Market Access Platform
+// Fourth Normal Form (4NF) PostgreSQL Schema (16 tables)
+// Note: Partial unique indexes, CHECK constraints, and PL/pgSQL triggers
+// are applied in migration SQL because Prisma schema syntax cannot declare them natively.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoleName {
+  FARMER
+  BUYER
+  ADMIN
+
+  @@map("role_name")
+}
+
+enum BuyerType {
+  HOUSEHOLD
+  RETAIL_STORE
+  BULK_COOPERATIVE
+
+  @@map("buyer_type")
+}
+
+enum OAuthProvider {
+  GOOGLE
+
+  @@map("oauth_provider")
+}
+
+enum CropUnit {
+  KG      @map("kg")
+  QUINTAL @map("quintal")
+  CRATE   @map("crate")
+  DOZEN   @map("dozen")
+  PIECE   @map("piece")
+
+  @@map("crop_unit")
+}
+
+enum OrderStatus {
+  PENDING    @map("Pending")
+  ACCEPTED   @map("Accepted")
+  DISPATCHED @map("Dispatched")
+  DELIVERED  @map("Delivered")
+  REJECTED   @map("Rejected")
+  CANCELLED  @map("Cancelled")
+
+  @@map("order_status")
+}
+
+enum ComplaintStatus {
+  OPEN      @map("Open")
+  IN_REVIEW @map("InReview")
+  RESOLVED  @map("Resolved")
+  CLOSED    @map("Closed")
+
+  @@map("complaint_status")
+}
+
+model User {
+  userId       Int      @id @default(autoincrement()) @map("user_id")
+  fullName     String   @db.VarChar(150) @map("full_name")
+  email        String   @unique @db.VarChar(255)
+  phone        String?  @unique @db.VarChar(20)
+  passwordHash String?  @db.VarChar(255) @map("password_hash")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+
+  userRoles          UserRole[]
+  farmerProfile      FarmerProfile?
+  buyerProfile       BuyerProfile?
+  oauthAccounts      OAuthAccount[]
+  addresses          Address[]
+  statusChanges      OrderStatusHistory[]
+  filedComplaints    Complaint[]          @relation("FiledByUser")
+  assignedComplaints Complaint[]          @relation("AssignedAdmin")
+
+  @@map("users")
+}
+
+model Role {
+  roleId   Int      @id @default(autoincrement()) @db.SmallInt @map("role_id")
+  roleName RoleName @unique @map("role_name")
+
+  userRoles UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  userId     Int      @map("user_id")
+  roleId     Int      @db.SmallInt @map("role_id")
+  assignedAt DateTime @default(now()) @db.Timestamptz(6) @map("assigned_at")
+
+  user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [roleId], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model FarmerProfile {
+  userId       Int       @id @map("user_id")
+  farmName     String    @db.VarChar(150) @map("farm_name")
+  farmLocation String    @db.VarChar(150) @map("farm_location")
+  mandiRegion  String    @db.VarChar(120) @map("mandi_region")
+  isVerified   Boolean   @default(false) @map("is_verified")
+  verifiedAt   DateTime? @db.Timestamptz(6) @map("verified_at")
+
+  user         User          @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  cropListings CropListing[]
+  farmerOrders FarmerOrder[]
+
+  @@map("farmer_profiles")
+}
+
+model BuyerProfile {
+  userId            Int       @id @map("user_id")
+  buyerType         BuyerType @map("buyer_type")
+  businessName      String?   @db.VarChar(150) @map("business_name")
+  preferredLocation String    @db.VarChar(150) @map("preferred_location")
+
+  user   User    @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  orders Order[]
+
+  @@map("buyer_profiles")
+}
+
+model OAuthAccount {
+  oauthAccountId    Int           @id @default(autoincrement()) @map("oauth_account_id")
+  userId            Int           @map("user_id")
+  provider          OAuthProvider
+  providerAccountId String        @db.VarChar(255) @map("provider_account_id")
+  providerEmail     String?       @db.VarChar(255) @map("provider_email")
+
+  user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("oauth_accounts")
+}
+
+model Address {
+  addressId      Int     @id @default(autoincrement()) @map("address_id")
+  userId         Int     @map("user_id")
+  label          String  @db.VarChar(60)
+  recipientName  String  @db.VarChar(150) @map("recipient_name")
+  recipientPhone String  @db.VarChar(20) @map("recipient_phone")
+  addressLine1   String  @db.VarChar(255) @map("address_line_1")
+  addressLine2   String? @db.VarChar(255) @map("address_line_2")
+  city           String  @db.VarChar(100)
+  state          String  @db.VarChar(100)
+  postalCode     String  @db.VarChar(12) @map("postal_code")
+  isDefault      Boolean @default(false) @map("is_default")
+
+  user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+model CropCategory {
+  categoryId Int    @id @default(autoincrement()) @db.SmallInt @map("category_id")
+  slug       String @unique @db.VarChar(60)
+  name       String @unique @db.VarChar(100)
+  icon       String @db.VarChar(16)
+
+  cropListings CropListing[]
+
+  @@map("crop_categories")
+}
+
+model CropListing {
+  listingId    Int      @id @default(autoincrement()) @map("listing_id")
+  farmerId     Int      @map("farmer_id")
+  categoryId   Int      @db.SmallInt @map("category_id")
+  cropName     String   @db.VarChar(150) @map("crop_name")
+  hindiName    String?  @db.VarChar(150) @map("hindi_name")
+  description  String   @db.Text
+  pricePerUnit Decimal  @db.Decimal(10, 2) @map("price_per_unit")
+  unit         CropUnit
+  minOrderQty  Int      @map("min_order_qty")
+  availableQty Int      @map("available_qty")
+  harvestDate  DateTime @db.Date @map("harvest_date")
+  badge        String?  @db.VarChar(60)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt    DateTime @default(now()) @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  farmer     FarmerProfile  @relation(fields: [farmerId], references: [userId], onDelete: Restrict)
+  category   CropCategory   @relation(fields: [categoryId], references: [categoryId], onDelete: Restrict)
+  images     ListingImage[]
+  orderItems OrderItem[]
+
+  @@index([categoryId, isActive])
+  @@index([farmerId])
+  @@map("crop_listings")
+}
+
+model ListingImage {
+  imageId      Int     @id @default(autoincrement()) @map("image_id")
+  listingId    Int     @map("listing_id")
+  imageUrl     String  @db.VarChar(500) @map("image_url")
+  isPrimary    Boolean @default(false) @map("is_primary")
+  displayOrder Int     @db.SmallInt @map("display_order")
+
+  listing CropListing @relation(fields: [listingId], references: [listingId], onDelete: Cascade)
+
+  @@unique([listingId, displayOrder])
+  @@map("listing_images")
+}
+
+model Order {
+  orderId               Int      @id @default(autoincrement()) @map("order_id")
+  orderNumber           String   @unique @db.VarChar(40) @map("order_number")
+  buyerId               Int      @map("buyer_id")
+  deliveryRecipientName String   @db.VarChar(150) @map("delivery_recipient_name")
+  deliveryPhone         String   @db.VarChar(20) @map("delivery_phone")
+  deliveryLine1         String   @db.VarChar(255) @map("delivery_line_1")
+  deliveryLine2         String?  @db.VarChar(255) @map("delivery_line_2")
+  deliveryCity          String   @db.VarChar(100) @map("delivery_city")
+  deliveryState         String   @db.VarChar(100) @map("delivery_state")
+  deliveryPostalCode    String   @db.VarChar(12) @map("delivery_postal_code")
+  placedAt              DateTime @default(now()) @db.Timestamptz(6) @map("placed_at")
+
+  buyer        BuyerProfile  @relation(fields: [buyerId], references: [userId], onDelete: Restrict)
+  farmerOrders FarmerOrder[]
+
+  @@index([buyerId, placedAt(sort: Desc)])
+  @@map("orders")
+}
+
+model FarmerOrder {
+  farmerOrderId     Int         @id @default(autoincrement()) @map("farmer_order_id")
+  orderId           Int         @map("order_id")
+  farmerId          Int         @map("farmer_id")
+  subOrderCode      String      @unique @db.VarChar(50) @map("sub_order_code")
+  currentStatus     OrderStatus @default(PENDING) @map("current_status")
+  estimatedDelivery DateTime?   @db.Date @map("estimated_delivery")
+  updatedAt         DateTime    @default(now()) @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  order         Order                @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+  farmer        FarmerProfile        @relation(fields: [farmerId], references: [userId], onDelete: Restrict)
+  orderItems    OrderItem[]
+  statusHistory OrderStatusHistory[]
+  complaints    Complaint[]
+
+  @@unique([orderId, farmerId])
+  @@index([farmerId, currentStatus])
+  @@map("farmer_orders")
+}
+
+model OrderItem {
+  orderItemId       Int      @id @default(autoincrement()) @map("order_item_id")
+  farmerOrderId     Int      @map("farmer_order_id")
+  listingId         Int      @map("listing_id")
+  cropNameSnapshot  String   @db.VarChar(150) @map("crop_name_snapshot")
+  unitSnapshot      CropUnit @map("unit_snapshot")
+  unitPriceSnapshot Decimal  @db.Decimal(10, 2) @map("unit_price_snapshot")
+  quantity          Int
+
+  farmerOrder FarmerOrder @relation(fields: [farmerOrderId], references: [farmerOrderId], onDelete: Restrict)
+  listing     CropListing @relation(fields: [listingId], references: [listingId], onDelete: Restrict)
+  review      Review?
+
+  @@unique([farmerOrderId, listingId])
+  @@index([listingId])
+  @@map("order_items")
+}
+
+model OrderStatusHistory {
+  statusHistoryId Int         @id @default(autoincrement()) @map("status_history_id")
+  farmerOrderId   Int         @map("farmer_order_id")
+  status          OrderStatus
+  changedByUserId Int         @map("changed_by_user_id")
+  note            String?     @db.VarChar(255)
+  changedAt       DateTime    @default(now()) @db.Timestamptz(6) @map("changed_at")
+
+  farmerOrder   FarmerOrder @relation(fields: [farmerOrderId], references: [farmerOrderId], onDelete: Restrict)
+  changedByUser User        @relation(fields: [changedByUserId], references: [userId], onDelete: Restrict)
+
+  @@index([farmerOrderId, changedAt])
+  @@map("order_status_history")
+}
+
+model Review {
+  reviewId    Int      @id @default(autoincrement()) @map("review_id")
+  orderItemId Int      @unique @map("order_item_id")
+  rating      Int      @db.SmallInt
+  comment     String   @db.Text
+  createdAt   DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [orderItemId], onDelete: Cascade)
+
+  @@map("reviews")
+}
+
+model Complaint {
+  complaintId     Int             @id @default(autoincrement()) @map("complaint_id")
+  filedByUserId   Int             @map("filed_by_user_id")
+  farmerOrderId   Int?            @map("farmer_order_id")
+  assignedAdminId Int?            @map("assigned_admin_id")
+  subject         String          @db.VarChar(200)
+  description     String          @db.Text
+  status          ComplaintStatus @default(OPEN)
+  resolutionNotes String?         @db.Text @map("resolution_notes")
+  createdAt       DateTime        @default(now()) @db.Timestamptz(6) @map("created_at")
+  resolvedAt      DateTime?       @db.Timestamptz(6) @map("resolved_at")
+
+  filedByUser   User         @relation("FiledByUser", fields: [filedByUserId], references: [userId], onDelete: Restrict)
+  farmerOrder   FarmerOrder? @relation(fields: [farmerOrderId], references: [farmerOrderId], onDelete: SetNull)
+  assignedAdmin User?        @relation("AssignedAdmin", fields: [assignedAdminId], references: [userId], onDelete: SetNull)
+
+  @@index([filedByUserId])
+  @@index([assignedAdminId])
+  @@index([farmerOrderId])
+  @@map("complaints")
+}
