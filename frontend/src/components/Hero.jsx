@@ -15,11 +15,13 @@ export default function Hero({ onSearchSubmit, onQuickCategory, openAuthModal, s
   return (
     <section style={{
       position: 'relative',
-      background: 'linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%)',
+      background: 'linear-gradient(180deg, var(--surface-alt) 0%, var(--bg-page) 100%)',
+      color: 'var(--text-main)',
       padding: '4.5rem 0 3.5rem',
       borderBottom: '1px solid var(--surface-border)',
-      overflow: 'hidden'
-    }}>
+      overflow: 'hidden',
+      transition: 'background 250ms ease, color 250ms ease'
+}}>
       {/* Background Decorative Rings */}
       <div style={{
         position: 'absolute',
