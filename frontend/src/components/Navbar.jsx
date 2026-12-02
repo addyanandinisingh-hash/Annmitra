@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 
 export default function Navbar({
@@ -6,7 +7,9 @@ export default function Navbar({
   currentUser,
   setCurrentUser,
   openAuthModal,
-  showToast
+  showToast,
+  theme,
+  toggleTheme
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -25,6 +28,7 @@ export default function Navbar({
   return (
     <header className={`navbar ${mobileMenuOpen ? 'mobile-menu-open' : ''}`}>
       <div className="container navbar-inner">
+
         {/* Brand Logo */}
         <div className="brand" onClick={() => navTo('home')}>
           <div className="brand-logo-icon">🌱</div>
@@ -43,12 +47,14 @@ export default function Navbar({
             >
               Home
             </li>
+
             <li
               className={`nav-link ${currentPage === 'marketplace' ? 'active' : ''}`}
               onClick={() => navTo('marketplace')}
             >
               Marketplace
             </li>
+
             <li
               className={`nav-link ${currentPage === 'about' ? 'active' : ''}`}
               onClick={() => navTo('about')}
@@ -80,6 +86,23 @@ export default function Navbar({
 
         {/* Actions / Auth */}
         <div className="nav-actions">
+
+          {/* Dark / Light Mode Toggle */}
+          <button
+            className="theme-toggle"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+            title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+            type="button"
+          >
+            <span className="theme-toggle-icon">
+              {theme === 'light' ? '🌙' : '☀️'}
+            </span>
+            <span className="theme-toggle-label">
+              {theme === 'light' ? 'Dark' : 'Light'}
+            </span>
+          </button>
+
           {currentUser ? (
             <div className="flex items-center gap-3">
               <div
@@ -99,6 +122,7 @@ export default function Navbar({
                 <span>{currentUser.role === 'farmer' ? '👨‍🌾' : '🛒'}</span>
                 <span>{currentUser.name}</span>
               </div>
+
               <button
                 className="btn btn-outline btn-sm"
                 onClick={handleLogout}
@@ -116,6 +140,7 @@ export default function Navbar({
               >
                 👨‍🌾 Kisan Login
               </button>
+
               <button
                 className="btn btn-primary btn-sm"
                 onClick={() => openAuthModal('buyer')}

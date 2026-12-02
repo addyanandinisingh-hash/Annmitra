@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Home from './pages/Home';
@@ -11,6 +11,24 @@ import AuthModal from './components/AuthModal';
 import { CROPS, DEMO_BUYER } from './data/mockData';
 
 export default function App() {
+  // Theme management
+  const [theme, setTheme] = useState(() => {
+    return localStorage.getItem('annmitra-theme') || 'light';
+  });
+
+  // Apply theme to the entire website
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('annmitra-theme', theme);
+  }, [theme]);
+
+  // Toggle theme
+  const toggleTheme = () => {
+    setTheme((previousTheme) =>
+      previousTheme === 'light' ? 'dark' : 'light'
+    );
+  };
+
   const [currentPage, setCurrentPage] = useState('home');
   const [currentUser, setCurrentUser] = useState(null); // null, farmer object, buyer object
   const [crops, setCrops] = useState(CROPS);
@@ -97,14 +115,18 @@ export default function App() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
       {/* Navigation Bar */}
-      <Navbar
-        currentPage={currentPage}
-        setCurrentPage={setCurrentPage}
-        currentUser={currentUser}
-        setCurrentUser={setCurrentUser}
-        openAuthModal={openAuthModal}
-        showToast={showToast}
-      />
+      
+    <Navbar
+      currentPage={currentPage}
+      setCurrentPage={setCurrentPage}
+      currentUser={currentUser}
+      setCurrentUser={setCurrentUser}
+      openAuthModal={openAuthModal}
+      showToast={showToast}
+      theme={theme}
+      toggleTheme={toggleTheme}
+    />
+
 
       {/* Main Content Area */}
       <main style={{ flexGrow: 1 }}>
