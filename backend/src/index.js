@@ -1,62 +1,39 @@
-import 'dotenv/config';
+import { createApp } from './app.js';
+import { assertRequiredEnv, env } from './config/env.js';
+import { disconnectPrisma } from './lib/prisma.js';
 
-import express from 'express';
-import cors from 'cors';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client.ts';
+assertRequiredEnv();
 
-const app = express();
-const PORT = Number(process.env.PORT) || 5000;
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
+const app = createApp();
+const server = app.listen(env.port, () => {
+  console.log(`Annmitra backend listening on http://localhost:${env.port}`);
+});
 
-// PostgreSQL connection through Prisma 7 adapter
-if (!process.env.DATABASE_URL) {
-  throw new Error('DATABASE_URL is missing in backend/.env');
+let isShuttingDown = false;
+
+async function shutdown(signal) {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
+
+  console.log(`Received ${signal}. Closing Annmitra backend...`);
+
+  server.close(async (closeError) => {
+    try {
+      await disconnectPrisma();
+    } catch (disconnectError) {
+      console.error('Error disconnecting Prisma client:', disconnectError.message);
+    }
+
+    if (closeError) {
+      console.error('Error closing HTTP server:', closeError.message);
+      process.exit(1);
+    }
+
+    process.exit(0);
+  });
 }
 
-const adapter = new PrismaPg({
-  connectionString: process.env.DATABASE_URL,
-});
-
-const prisma = new PrismaClient({ adapter });
-
-app.use(
-  cors({
-    origin: FRONTEND_URL,
-    credentials: true,
-  })
-);
-
-app.use(express.json());
-
-// Basic backend health check
-app.get('/api/health', (_req, res) => {
-  res.status(200).json({
-    status: 'ok',
-    service: 'annmitra-backend',
-    timestamp: new Date().toISOString(),
-  });
-});
-
-// PostgreSQL connection health check
-app.get('/api/health/db', async (_req, res) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-
-    res.status(200).json({
-      status: 'ok',
-      database: 'connected',
-    });
-  } catch (error) {
-    console.error('Database health check failed:', error.message);
-
-    res.status(503).json({
-      status: 'error',
-      database: 'disconnected',
-    });
-  }
-});
-
-app.listen(PORT, () => {
-  console.log(`Annmitra backend listening on http://localhost:${PORT}`);
-});
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
