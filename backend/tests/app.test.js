@@ -1,12 +1,17 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { z } from 'zod';
 import { createApp } from '../src/app.js';
+import { disconnectPrisma } from '../src/lib/prisma.js';
 import { validate } from '../src/middleware/validate.js';
 import { errorHandler, notFoundHandler } from '../src/middleware/errorHandler.js';
 import { ConflictError } from '../src/utils/appError.js';
 import { sendSuccess } from '../src/utils/apiResponse.js';
+
+after(async () => {
+  await disconnectPrisma();
+});
 
 async function withServer(app, fn) {
   const server = await new Promise((resolve) => {
@@ -37,17 +42,25 @@ test('GET /api/health returns service status', async () => {
   });
 });
 
-test('GET /api/health/db returns 503 when database is not configured', async () => {
+test('GET /api/health/db reflects database connectivity', async () => {
   const app = createApp();
   await withServer(app, async (baseUrl) => {
     const res = await fetch(`${baseUrl}/api/health/db`);
     const body = await res.json();
 
-    assert.equal(res.status, 503);
-    assert.deepEqual(body, {
-      status: 'error',
-      database: 'disconnected',
-    });
+    if (process.env.DATABASE_URL) {
+      assert.equal(res.status, 200);
+      assert.deepEqual(body, {
+        status: 'ok',
+        database: 'connected',
+      });
+    } else {
+      assert.equal(res.status, 503);
+      assert.deepEqual(body, {
+        status: 'error',
+        database: 'disconnected',
+      });
+    }
   });
 });
 

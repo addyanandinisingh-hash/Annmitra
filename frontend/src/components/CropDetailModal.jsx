@@ -1,30 +1,89 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { getApiErrorMessage } from '../api/client';
+import { getCropListing } from '../api/marketplace';
 
-export default function CropDetailModal({ crop, onClose, onPlaceOrder }) {
-  const [orderQuantity, setOrderQuantity] = useState(crop.minOrder || 10);
-  const [deliveryAddress, setDeliveryAddress] = useState('Flat 402, Green Acres, Thane West, Mumbai');
-  const [buyerName, setBuyerName] = useState('Addya Singh');
-  const [buyerPhone, setBuyerPhone] = useState('+91 98765 00112');
+export default function CropDetailModal({ crop: initialCrop, onClose, onAddToCart }) {
+  const [detailCrop, setDetailCrop] = useState(initialCrop);
+  const [detailLoading, setDetailLoading] = useState(Boolean(initialCrop?.listingId));
+  const [detailError, setDetailError] = useState('');
+  const [orderQuantity, setOrderQuantity] = useState(initialCrop?.minOrder || 10);
   const [submitting, setSubmitting] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  const crop = detailCrop || initialCrop;
+
+  useEffect(() => {
+    let isMounted = true;
+    setDetailCrop(initialCrop);
+    setDetailError('');
+    setImageFailed(false);
+    const initialMinimum = Number(initialCrop?.minOrder);
+    setOrderQuantity(Number.isInteger(initialMinimum) && initialMinimum > 0 ? initialMinimum : 1);
+
+    if (!initialCrop?.listingId) {
+      setDetailLoading(false);
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    setDetailLoading(true);
+    getCropListing(initialCrop.listingId)
+      .then((nextCrop) => {
+        if (isMounted) {
+          setDetailCrop(nextCrop);
+          const minimum = Number(nextCrop?.minOrder);
+          setOrderQuantity(Number.isInteger(minimum) && minimum > 0 ? minimum : 1);
+        }
+      })
+      .catch((error) => {
+        if (isMounted) setDetailError(getApiErrorMessage(error, 'Unable to load crop details.'));
+      })
+      .finally(() => {
+        if (isMounted) setDetailLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [initialCrop]);
 
   if (!crop) return null;
 
-  const totalAmount = orderQuantity * crop.price;
+  if (detailLoading || detailError) {
+    return (
+      <div className="modal-overlay" onClick={onClose}>
+        <div className="modal-content" onClick={(event) => event.stopPropagation()} style={{ maxWidth: '520px', padding: '2rem', textAlign: 'center' }}>
+          {detailLoading ? (
+            <p role="status">Loading live crop details…</p>
+          ) : (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>⚠️</div>
+              <h3 style={{ marginBottom: '0.5rem' }}>Crop details unavailable</h3>
+              <p style={{ color: 'var(--text-muted)', marginBottom: '1.25rem' }}>{detailError}</p>
+              <button className="btn btn-outline" onClick={onClose}>Close</button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
-  const handleSubmitOrder = (e) => {
+  const price = Number(crop.price);
+  const minimum = Number(crop.minOrder);
+  const availableQuantity = Number(crop.availableQuantity);
+  const validListing = Number.isFinite(price) && price > 0
+    && Number.isInteger(minimum) && minimum > 0
+    && Number.isInteger(availableQuantity) && availableQuantity >= minimum;
+  const totalAmount = validListing && Number.isInteger(orderQuantity)
+    ? orderQuantity * price
+    : null;
+
+  const handleAddToCart = (e) => {
     e.preventDefault();
     setSubmitting(true);
-    setTimeout(() => {
-      onPlaceOrder({
-        crop,
-        orderQuantity,
-        totalAmount,
-        deliveryAddress,
-        buyerName,
-        buyerPhone
-      });
-      setSubmitting(false);
-    }, 600);
+    onAddToCart({ crop, quantity: orderQuantity });
+    setSubmitting(false);
   };
 
   return (
@@ -40,7 +99,7 @@ export default function CropDetailModal({ crop, onClose, onPlaceOrder }) {
         }}>
           <div>
             <span className="badge badge-green" style={{ marginBottom: '0.25rem' }}>{crop.category}</span>
-            <h2 style={{ fontSize: '1.35rem', color: 'var(--primary-900)' }}>{crop.name} ({crop.hindiName})</h2>
+            <h2 style={{ fontSize: '1.35rem', color: 'var(--primary-900)' }}>{crop.cropName || crop.name || 'Unnamed crop'}{crop.hindiName ? ` (${crop.hindiName})` : ''}</h2>
           </div>
           <button
             onClick={onClose}
@@ -66,11 +125,32 @@ export default function CropDetailModal({ crop, onClose, onPlaceOrder }) {
             marginBottom: '1.5rem'
           }}>
             <div style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden', height: '220px' }}>
-              <img
-                src={crop.image}
-                alt={crop.name}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
+              {crop.image && !imageFailed ? (
+                <img
+                  src={crop.image}
+                  alt={crop.name || crop.cropName || 'Crop'}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  onError={() => setImageFailed(true)}
+                />
+              ) : (
+                <div
+                  aria-label={`No image available for ${crop.name || crop.cropName || 'crop'}`}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'var(--primary-50)',
+                    color: 'var(--primary-800)',
+                    fontWeight: 600,
+                    textAlign: 'center',
+                    padding: '1rem'
+                  }}
+                >
+                  Image coming soon
+                </div>
+              )}
             </div>
 
             <div>
@@ -134,10 +214,10 @@ export default function CropDetailModal({ crop, onClose, onPlaceOrder }) {
             </div>
           </div>
 
-          {/* Direct Order Form */}
-          <form onSubmit={handleSubmitOrder}>
+          {/* Cart Form */}
+          <form onSubmit={handleAddToCart}>
             <h4 style={{ fontSize: '1rem', marginBottom: '0.75rem', color: 'var(--text-main)' }}>
-              Direct Purchase Order Details
+              Add to Cart
             </h4>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
@@ -145,8 +225,8 @@ export default function CropDetailModal({ crop, onClose, onPlaceOrder }) {
                 <label className="input-label">Quantity to Order ({crop.unit})</label>
                 <input
                   type="number"
-                  min={crop.minOrder || 1}
-                  max={crop.availableQuantity}
+                  min={minimum > 0 ? minimum : 1}
+                  max={availableQuantity > 0 ? availableQuantity : undefined}
                   value={orderQuantity}
                   onChange={(e) => setOrderQuantity(Number(e.target.value))}
                   className="input-field"
@@ -164,43 +244,8 @@ export default function CropDetailModal({ crop, onClose, onPlaceOrder }) {
                   fontSize: '1.2rem',
                   color: 'var(--primary-800)'
                 }}>
-                  ₹{totalAmount.toLocaleString()}
+                  {totalAmount === null ? 'Unavailable' : `₹${totalAmount.toLocaleString()}`}
                 </div>
-              </div>
-            </div>
-
-            <div className="input-group">
-              <label className="input-label">Delivery Address (Stored in 4NF ORDER_ADDRESSES)</label>
-              <input
-                type="text"
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                className="input-field"
-                required
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
-              <div className="input-group" style={{ marginBottom: 0 }}>
-                <label className="input-label">Recipient Name</label>
-                <input
-                  type="text"
-                  value={buyerName}
-                  onChange={(e) => setBuyerName(e.target.value)}
-                  className="input-field"
-                  required
-                />
-              </div>
-
-              <div className="input-group" style={{ marginBottom: 0 }}>
-                <label className="input-label">Contact Phone</label>
-                <input
-                  type="tel"
-                  value={buyerPhone}
-                  onChange={(e) => setBuyerPhone(e.target.value)}
-                  className="input-field"
-                  required
-                />
               </div>
             </div>
 
@@ -209,8 +254,8 @@ export default function CropDetailModal({ crop, onClose, onPlaceOrder }) {
                 Cancel
               </button>
 
-              <button type="submit" className="btn btn-primary btn-lg" disabled={submitting}>
-                {submitting ? 'Placing Order...' : `Place Direct Order (₹${totalAmount.toLocaleString()})`}
+              <button type="submit" className="btn btn-primary btn-lg" disabled={submitting || !validListing}>
+                {submitting ? 'Adding…' : totalAmount === null ? 'Listing unavailable' : `Add to Cart (₹${totalAmount.toLocaleString()})`}
               </button>
             </div>
           </form>

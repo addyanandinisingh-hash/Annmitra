@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
-import { DEMO_FARMER, DEMO_BUYER } from '../data/mockData';
+import React, { useEffect, useState } from 'react';
+import { getApiErrorMessage } from '../api/client';
+import { login, register } from '../api/auth';
+import { updateBuyerProfile, updateUserProfile } from '../api/buyer';
+import { updateFarmerProfile } from '../api/farmer';
 
 export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLoginSuccess, showToast }) {
   const [activeTab, setActiveTab] = useState(defaultRole === 'farmer' ? 'farmer-login' : 'buyer-login');
@@ -9,69 +12,76 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
   const [phone, setPhone] = useState('');
   const [farmName, setFarmName] = useState('');
   const [location, setLocation] = useState('');
+  const [farmLocation, setFarmLocation] = useState('');
+  const [mandiRegion, setMandiRegion] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab(defaultRole === 'farmer' ? 'farmer-login' : 'buyer-login');
+    setErrorMessage('');
+  }, [defaultRole, isOpen]);
 
   if (!isOpen) return null;
 
-  const handleFarmerLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    onLoginSuccess({
-      ...DEMO_FARMER,
-      name: email.split('@')[0] || DEMO_FARMER.name,
-      email: email || DEMO_FARMER.email
-    });
-    showToast('Logged in as Farmer successfully!');
-    onClose();
+    setErrorMessage('');
+    setIsSubmitting(true);
+
+    try {
+      const user = await login({ email, password });
+      onLoginSuccess(user);
+      showToast('Logged in successfully!');
+      onClose();
+    } catch (error) {
+      setErrorMessage(getApiErrorMessage(error, 'Unable to log in. Please check your details.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleBuyerLogin = (e) => {
-    e.preventDefault();
-    onLoginSuccess({
-      ...DEMO_BUYER,
-      name: email.split('@')[0] || DEMO_BUYER.name,
-      email: email || DEMO_BUYER.email
-    });
-    showToast('Logged in as Buyer successfully!');
-    onClose();
-  };
-
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
     const isFarmer = activeTab === 'farmer-register';
-    const newUser = {
-      id: Date.now(),
-      name: fullName || (isFarmer ? 'New Kisan' : 'New Buyer'),
-      email,
-      phone,
-      role: isFarmer ? 'farmer' : 'buyer',
-      farmName: isFarmer ? farmName : undefined,
-      location: location || 'India',
-      stats: isFarmer ? {
-        activeListings: 1,
-        totalOrders: 0,
-        pendingOrders: 0,
-        acceptedOrders: 0,
-        completedOrders: 0,
-        totalEarnings: 0
-      } : {
-        totalOrders: 0,
-        activeOrders: 0,
-        completedOrders: 0,
-        savedAddresses: 1
-      },
-      orders: [],
-      incomingOrders: []
-    };
-    onLoginSuccess(newUser);
-    showToast(`Account registered as ${isFarmer ? 'Farmer' : 'Buyer'}!`);
-    onClose();
+    setErrorMessage('');
+    setIsSubmitting(true);
+
+    try {
+      const user = await register({
+        name: fullName,
+        email,
+        password,
+        role: isFarmer ? 'FARMER' : 'BUYER',
+      });
+
+      try {
+        await updateUserProfile({ phone });
+        if (isFarmer) {
+          await updateFarmerProfile({ farmName, farmLocation, mandiRegion });
+        } else {
+          await updateBuyerProfile({ buyerType: 'HOUSEHOLD', preferredLocation: location });
+        }
+      } catch (profileError) {
+        onLoginSuccess(user);
+        showToast(`Account created, but some profile details were not saved: ${getApiErrorMessage(profileError, 'please complete your profile from the dashboard.')}`);
+        onClose();
+        return;
+      }
+
+      onLoginSuccess(user);
+      showToast(`Account registered as ${isFarmer ? 'Farmer' : 'Buyer'}!`);
+      onClose();
+    } catch (error) {
+      setErrorMessage(getApiErrorMessage(error, 'Unable to register. Please check your details.'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleGoogleOAuthSimulation = () => {
-    // In accordance with instructions: Explain that real credentials will be plugged in Phase 4/5
-    showToast('Google OAuth 2.0 endpoint ready. Configured to receive Client ID in backend/.env');
-    const isFarmer = activeTab.includes('farmer');
-    onLoginSuccess(isFarmer ? DEMO_FARMER : DEMO_BUYER);
-    onClose();
+  const handleGoogleOAuthUnavailable = () => {
+    setErrorMessage('Google login is not connected yet. Please use email and password.');
   };
 
   return (
@@ -142,48 +152,10 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
 
         {/* Form Body */}
         <div style={{ padding: '1.5rem' }}>
-          {/* Quick Demo Login Helpers */}
-          <div style={{
-            background: 'var(--primary-50)',
-            border: '1px dashed var(--primary-500)',
-            borderRadius: 'var(--radius-md)',
-            padding: '0.85rem 1rem',
-            marginBottom: '1.25rem',
-            fontSize: '0.85rem'
-          }}>
-            <div style={{ fontWeight: 700, color: 'var(--primary-900)', marginBottom: '0.35rem' }}>
-              ⚡ Instant Quick Test (One-Click)
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  onLoginSuccess(DEMO_FARMER);
-                  showToast('Logged in as Demo Farmer: Ramesh Patel');
-                  onClose();
-                }}
-              >
-                Log In as Demo Farmer
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  onLoginSuccess(DEMO_BUYER);
-                  showToast('Logged in as Demo Buyer: Addya Singh');
-                  onClose();
-                }}
-              >
-                Log In as Demo Buyer
-              </button>
-            </div>
-          </div>
-
           {/* Google OAuth Button */}
           <button
             type="button"
-            onClick={handleGoogleOAuthSimulation}
+            onClick={handleGoogleOAuthUnavailable}
             style={{
               width: '100%',
               display: 'flex',
@@ -208,8 +180,29 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
               <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/>
               <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
             </svg>
-            Sign in with Google
+            Google sign-in — Coming soon
           </button>
+
+          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: '-0.75rem', marginBottom: '1.25rem' }}>
+            Coming soon — OAuth configuration required
+          </p>
+
+          {errorMessage && (
+            <div
+              role="alert"
+              style={{
+                color: '#b91c1c',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                borderRadius: 'var(--radius-md)',
+                padding: '0.75rem 0.9rem',
+                marginBottom: '1rem',
+                fontSize: '0.88rem'
+              }}
+            >
+              {errorMessage}
+            </div>
+          )}
 
           <div style={{
             display: 'flex',
@@ -225,7 +218,7 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
 
           {/* Login or Register Form */}
           {activeTab === 'farmer-login' && (
-            <form onSubmit={handleFarmerLogin}>
+            <form onSubmit={handleLogin}>
               <div className="input-group">
                 <label className="input-label">Farmer Email or Registered Mobile</label>
                 <input
@@ -250,8 +243,8 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
                 />
               </div>
 
-              <button type="submit" className="btn btn-primary btn-block" style={{ marginTop: '0.5rem' }}>
-                Sign In to Kisan Dashboard
+              <button type="submit" className="btn btn-primary btn-block" style={{ marginTop: '0.5rem' }} disabled={isSubmitting}>
+                {isSubmitting ? 'Signing in…' : 'Sign In to Kisan Dashboard'}
               </button>
 
               <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: '0.85rem' }}>
@@ -267,7 +260,7 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
           )}
 
           {activeTab === 'buyer-login' && (
-            <form onSubmit={handleBuyerLogin}>
+            <form onSubmit={handleLogin}>
               <div className="input-group">
                 <label className="input-label">Buyer Email Address</label>
                 <input
@@ -292,8 +285,8 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
                 />
               </div>
 
-              <button type="submit" className="btn btn-accent btn-block" style={{ marginTop: '0.5rem' }}>
-                Sign In to Buyer Account
+              <button type="submit" className="btn btn-accent btn-block" style={{ marginTop: '0.5rem' }} disabled={isSubmitting}>
+                {isSubmitting ? 'Signing in…' : 'Sign In to Buyer Account'}
               </button>
 
               <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: '0.85rem' }}>
@@ -347,17 +340,41 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
               </div>
 
               {activeTab === 'farmer-register' ? (
-                <div className="input-group">
-                  <label className="input-label">Farm or Agricultural Land Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Kisan Organic Fields"
-                    value={farmName}
-                    onChange={(e) => setFarmName(e.target.value)}
-                    className="input-field"
-                    required
-                  />
-                </div>
+                <>
+                  <div className="input-group">
+                    <label className="input-label">Farm or Agricultural Land Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Kisan Organic Fields"
+                      value={farmName}
+                      onChange={(e) => setFarmName(e.target.value)}
+                      className="input-field"
+                      required
+                    />
+                  </div>
+                  <div className="input-group">
+                    <label className="input-label">Farm Location</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Nashik, Maharashtra"
+                      value={farmLocation}
+                      onChange={(e) => setFarmLocation(e.target.value)}
+                      className="input-field"
+                      required
+                    />
+                  </div>
+                  <div className="input-group">
+                    <label className="input-label">Mandi Region</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Nashik Mandi"
+                      value={mandiRegion}
+                      onChange={(e) => setMandiRegion(e.target.value)}
+                      className="input-field"
+                      required
+                    />
+                  </div>
+                </>
               ) : (
                 <div className="input-group">
                   <label className="input-label">City / Delivery Region</label>
@@ -384,8 +401,8 @@ export default function AuthModal({ isOpen, onClose, defaultRole = 'buyer', onLo
                 />
               </div>
 
-              <button type="submit" className="btn btn-primary btn-block">
-                Complete Registration
+              <button type="submit" className="btn btn-primary btn-block" disabled={isSubmitting}>
+                {isSubmitting ? 'Creating account…' : 'Complete Registration'}
               </button>
 
               <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: '0.85rem' }}>

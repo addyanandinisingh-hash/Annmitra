@@ -44,6 +44,13 @@ enum CropUnit {
   @@map("crop_unit")
 }
 
+enum FulfillmentMethod {
+  DELIVERY @map("Delivery")
+  PICKUP   @map("Pickup")
+
+  @@map("fulfillment_method")
+}
+
 enum OrderStatus {
   PENDING    @map("Pending")
   ACCEPTED   @map("Accepted")
@@ -66,12 +73,12 @@ enum ComplaintStatus {
 
 model User {
   userId       Int      @id @default(autoincrement()) @map("user_id")
-  fullName     String   @db.VarChar(150) @map("full_name")
+  fullName     String   @map("full_name") @db.VarChar(150)
   email        String   @unique @db.VarChar(255)
   phone        String?  @unique @db.VarChar(20)
-  passwordHash String?  @db.VarChar(255) @map("password_hash")
+  passwordHash String?  @map("password_hash") @db.VarChar(255)
   isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   userRoles          UserRole[]
   farmerProfile      FarmerProfile?
@@ -86,7 +93,7 @@ model User {
 }
 
 model Role {
-  roleId   Int      @id @default(autoincrement()) @db.SmallInt @map("role_id")
+  roleId   Int      @id @default(autoincrement()) @map("role_id") @db.SmallInt
   roleName RoleName @unique @map("role_name")
 
   userRoles UserRole[]
@@ -96,8 +103,8 @@ model Role {
 
 model UserRole {
   userId     Int      @map("user_id")
-  roleId     Int      @db.SmallInt @map("role_id")
-  assignedAt DateTime @default(now()) @db.Timestamptz(6) @map("assigned_at")
+  roleId     Int      @map("role_id") @db.SmallInt
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
   role Role @relation(fields: [roleId], references: [roleId], onDelete: Restrict)
@@ -107,12 +114,19 @@ model UserRole {
 }
 
 model FarmerProfile {
-  userId       Int       @id @map("user_id")
-  farmName     String    @db.VarChar(150) @map("farm_name")
-  farmLocation String    @db.VarChar(150) @map("farm_location")
-  mandiRegion  String    @db.VarChar(120) @map("mandi_region")
-  isVerified   Boolean   @default(false) @map("is_verified")
-  verifiedAt   DateTime? @db.Timestamptz(6) @map("verified_at")
+  userId             Int       @id @map("user_id")
+  farmName           String    @map("farm_name") @db.VarChar(150)
+  farmLocation       String    @map("farm_location") @db.VarChar(150)
+  mandiRegion        String    @map("mandi_region") @db.VarChar(120)
+  pickupEnabled      Boolean   @default(false) @map("pickup_enabled")
+  pickupLocationName String?   @map("pickup_location_name") @db.VarChar(150)
+  pickupAddressLine1 String?   @map("pickup_address_line_1") @db.VarChar(255)
+  pickupAddressLine2 String?   @map("pickup_address_line_2") @db.VarChar(255)
+  pickupCity         String?   @map("pickup_city") @db.VarChar(100)
+  pickupState        String?   @map("pickup_state") @db.VarChar(100)
+  pickupPostalCode   String?   @map("pickup_postal_code") @db.VarChar(12)
+  isVerified         Boolean   @default(false) @map("is_verified")
+  verifiedAt         DateTime? @map("verified_at") @db.Timestamptz(6)
 
   user         User          @relation(fields: [userId], references: [userId], onDelete: Cascade)
   cropListings CropListing[]
@@ -124,8 +138,8 @@ model FarmerProfile {
 model BuyerProfile {
   userId            Int       @id @map("user_id")
   buyerType         BuyerType @map("buyer_type")
-  businessName      String?   @db.VarChar(150) @map("business_name")
-  preferredLocation String    @db.VarChar(150) @map("preferred_location")
+  businessName      String?   @map("business_name") @db.VarChar(150)
+  preferredLocation String    @map("preferred_location") @db.VarChar(150)
 
   user   User    @relation(fields: [userId], references: [userId], onDelete: Cascade)
   orders Order[]
@@ -137,8 +151,8 @@ model OAuthAccount {
   oauthAccountId    Int           @id @default(autoincrement()) @map("oauth_account_id")
   userId            Int           @map("user_id")
   provider          OAuthProvider
-  providerAccountId String        @db.VarChar(255) @map("provider_account_id")
-  providerEmail     String?       @db.VarChar(255) @map("provider_email")
+  providerAccountId String        @map("provider_account_id") @db.VarChar(255)
+  providerEmail     String?       @map("provider_email") @db.VarChar(255)
 
   user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
@@ -150,13 +164,13 @@ model Address {
   addressId      Int     @id @default(autoincrement()) @map("address_id")
   userId         Int     @map("user_id")
   label          String  @db.VarChar(60)
-  recipientName  String  @db.VarChar(150) @map("recipient_name")
-  recipientPhone String  @db.VarChar(20) @map("recipient_phone")
-  addressLine1   String  @db.VarChar(255) @map("address_line_1")
-  addressLine2   String? @db.VarChar(255) @map("address_line_2")
+  recipientName  String  @map("recipient_name") @db.VarChar(150)
+  recipientPhone String  @map("recipient_phone") @db.VarChar(20)
+  addressLine1   String  @map("address_line_1") @db.VarChar(255)
+  addressLine2   String? @map("address_line_2") @db.VarChar(255)
   city           String  @db.VarChar(100)
   state          String  @db.VarChar(100)
-  postalCode     String  @db.VarChar(12) @map("postal_code")
+  postalCode     String  @map("postal_code") @db.VarChar(12)
   isDefault      Boolean @default(false) @map("is_default")
 
   user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
@@ -166,7 +180,7 @@ model Address {
 }
 
 model CropCategory {
-  categoryId Int    @id @default(autoincrement()) @db.SmallInt @map("category_id")
+  categoryId Int    @id @default(autoincrement()) @map("category_id") @db.SmallInt
   slug       String @unique @db.VarChar(60)
   name       String @unique @db.VarChar(100)
   icon       String @db.VarChar(16)
@@ -179,19 +193,19 @@ model CropCategory {
 model CropListing {
   listingId    Int      @id @default(autoincrement()) @map("listing_id")
   farmerId     Int      @map("farmer_id")
-  categoryId   Int      @db.SmallInt @map("category_id")
-  cropName     String   @db.VarChar(150) @map("crop_name")
-  hindiName    String?  @db.VarChar(150) @map("hindi_name")
+  categoryId   Int      @map("category_id") @db.SmallInt
+  cropName     String   @map("crop_name") @db.VarChar(150)
+  hindiName    String?  @map("hindi_name") @db.VarChar(150)
   description  String   @db.Text
-  pricePerUnit Decimal  @db.Decimal(10, 2) @map("price_per_unit")
+  pricePerUnit Decimal  @map("price_per_unit") @db.Decimal(10, 2)
   unit         CropUnit
   minOrderQty  Int      @map("min_order_qty")
   availableQty Int      @map("available_qty")
-  harvestDate  DateTime @db.Date @map("harvest_date")
+  harvestDate  DateTime @map("harvest_date") @db.Date
   badge        String?  @db.VarChar(60)
   isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
-  updatedAt    DateTime @default(now()) @updatedAt @db.Timestamptz(6) @map("updated_at")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   farmer     FarmerProfile  @relation(fields: [farmerId], references: [userId], onDelete: Restrict)
   category   CropCategory   @relation(fields: [categoryId], references: [categoryId], onDelete: Restrict)
@@ -206,9 +220,9 @@ model CropListing {
 model ListingImage {
   imageId      Int     @id @default(autoincrement()) @map("image_id")
   listingId    Int     @map("listing_id")
-  imageUrl     String  @db.VarChar(500) @map("image_url")
+  imageUrl     String  @map("image_url") @db.VarChar(500)
   isPrimary    Boolean @default(false) @map("is_primary")
-  displayOrder Int     @db.SmallInt @map("display_order")
+  displayOrder Int     @map("display_order") @db.SmallInt
 
   listing CropListing @relation(fields: [listingId], references: [listingId], onDelete: Cascade)
 
@@ -218,16 +232,16 @@ model ListingImage {
 
 model Order {
   orderId               Int      @id @default(autoincrement()) @map("order_id")
-  orderNumber           String   @unique @db.VarChar(40) @map("order_number")
+  orderNumber           String   @unique @map("order_number") @db.VarChar(40)
   buyerId               Int      @map("buyer_id")
-  deliveryRecipientName String   @db.VarChar(150) @map("delivery_recipient_name")
-  deliveryPhone         String   @db.VarChar(20) @map("delivery_phone")
-  deliveryLine1         String   @db.VarChar(255) @map("delivery_line_1")
-  deliveryLine2         String?  @db.VarChar(255) @map("delivery_line_2")
-  deliveryCity          String   @db.VarChar(100) @map("delivery_city")
-  deliveryState         String   @db.VarChar(100) @map("delivery_state")
-  deliveryPostalCode    String   @db.VarChar(12) @map("delivery_postal_code")
-  placedAt              DateTime @default(now()) @db.Timestamptz(6) @map("placed_at")
+  deliveryRecipientName String?  @map("delivery_recipient_name") @db.VarChar(150)
+  deliveryPhone         String?  @map("delivery_phone") @db.VarChar(20)
+  deliveryLine1         String?  @map("delivery_line_1") @db.VarChar(255)
+  deliveryLine2         String?  @map("delivery_line_2") @db.VarChar(255)
+  deliveryCity          String?  @map("delivery_city") @db.VarChar(100)
+  deliveryState         String?  @map("delivery_state") @db.VarChar(100)
+  deliveryPostalCode    String?  @map("delivery_postal_code") @db.VarChar(12)
+  placedAt              DateTime @default(now()) @map("placed_at") @db.Timestamptz(6)
 
   buyer        BuyerProfile  @relation(fields: [buyerId], references: [userId], onDelete: Restrict)
   farmerOrders FarmerOrder[]
@@ -237,13 +251,20 @@ model Order {
 }
 
 model FarmerOrder {
-  farmerOrderId     Int         @id @default(autoincrement()) @map("farmer_order_id")
-  orderId           Int         @map("order_id")
-  farmerId          Int         @map("farmer_id")
-  subOrderCode      String      @unique @db.VarChar(50) @map("sub_order_code")
-  currentStatus     OrderStatus @default(PENDING) @map("current_status")
-  estimatedDelivery DateTime?   @db.Date @map("estimated_delivery")
-  updatedAt         DateTime    @default(now()) @updatedAt @db.Timestamptz(6) @map("updated_at")
+  farmerOrderId              Int               @id @default(autoincrement()) @map("farmer_order_id")
+  orderId                    Int               @map("order_id")
+  farmerId                   Int               @map("farmer_id")
+  subOrderCode               String            @unique @map("sub_order_code") @db.VarChar(50)
+  currentStatus              OrderStatus       @default(PENDING) @map("current_status")
+  fulfillmentMethod          FulfillmentMethod @default(DELIVERY) @map("fulfillment_method")
+  pickupLocationNameSnapshot String?           @map("pickup_location_name_snapshot") @db.VarChar(150)
+  pickupAddressLine1Snapshot String?           @map("pickup_address_line_1_snapshot") @db.VarChar(255)
+  pickupAddressLine2Snapshot String?           @map("pickup_address_line_2_snapshot") @db.VarChar(255)
+  pickupCitySnapshot         String?           @map("pickup_city_snapshot") @db.VarChar(100)
+  pickupStateSnapshot        String?           @map("pickup_state_snapshot") @db.VarChar(100)
+  pickupPostalCodeSnapshot   String?           @map("pickup_postal_code_snapshot") @db.VarChar(12)
+  estimatedDelivery          DateTime?         @map("estimated_delivery") @db.Date
+  updatedAt                  DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   order         Order                @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
   farmer        FarmerProfile        @relation(fields: [farmerId], references: [userId], onDelete: Restrict)
@@ -260,9 +281,9 @@ model OrderItem {
   orderItemId       Int      @id @default(autoincrement()) @map("order_item_id")
   farmerOrderId     Int      @map("farmer_order_id")
   listingId         Int      @map("listing_id")
-  cropNameSnapshot  String   @db.VarChar(150) @map("crop_name_snapshot")
+  cropNameSnapshot  String   @map("crop_name_snapshot") @db.VarChar(150)
   unitSnapshot      CropUnit @map("unit_snapshot")
-  unitPriceSnapshot Decimal  @db.Decimal(10, 2) @map("unit_price_snapshot")
+  unitPriceSnapshot Decimal  @map("unit_price_snapshot") @db.Decimal(10, 2)
   quantity          Int
 
   farmerOrder FarmerOrder @relation(fields: [farmerOrderId], references: [farmerOrderId], onDelete: Restrict)
@@ -280,7 +301,7 @@ model OrderStatusHistory {
   status          OrderStatus
   changedByUserId Int         @map("changed_by_user_id")
   note            String?     @db.VarChar(255)
-  changedAt       DateTime    @default(now()) @db.Timestamptz(6) @map("changed_at")
+  changedAt       DateTime    @default(now()) @map("changed_at") @db.Timestamptz(6)
 
   farmerOrder   FarmerOrder @relation(fields: [farmerOrderId], references: [farmerOrderId], onDelete: Restrict)
   changedByUser User        @relation(fields: [changedByUserId], references: [userId], onDelete: Restrict)
@@ -294,7 +315,7 @@ model Review {
   orderItemId Int      @unique @map("order_item_id")
   rating      Int      @db.SmallInt
   comment     String   @db.Text
-  createdAt   DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   orderItem OrderItem @relation(fields: [orderItemId], references: [orderItemId], onDelete: Cascade)
 
@@ -309,9 +330,9 @@ model Complaint {
   subject         String          @db.VarChar(200)
   description     String          @db.Text
   status          ComplaintStatus @default(OPEN)
-  resolutionNotes String?         @db.Text @map("resolution_notes")
-  createdAt       DateTime        @default(now()) @db.Timestamptz(6) @map("created_at")
-  resolvedAt      DateTime?       @db.Timestamptz(6) @map("resolved_at")
+  resolutionNotes String?         @map("resolution_notes") @db.Text
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt      DateTime?       @map("resolved_at") @db.Timestamptz(6)
 
   filedByUser   User         @relation("FiledByUser", fields: [filedByUserId], references: [userId], onDelete: Restrict)
   farmerOrder   FarmerOrder? @relation(fields: [farmerOrderId], references: [farmerOrderId], onDelete: SetNull)

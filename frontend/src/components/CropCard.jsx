@@ -1,23 +1,50 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
-export default function CropCard({ crop, onSelectCrop, onQuickOrder }) {
+export default function CropCard({ crop, onSelectCrop, onQuickOrder, sampleOnly = false }) {
+  const cropName = crop.cropName || crop.name || 'Unnamed crop';
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => setImageFailed(false), [crop.image]);
+
   return (
     <div className="card" style={{ display: 'flex', flexDirection: 'column' }}>
       {/* Crop Image & Badge */}
       <div style={{ position: 'relative', width: '100%', height: '180px', overflow: 'hidden' }}>
-        <img
-          src={crop.image}
-          alt={crop.name}
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            transition: 'transform 400ms ease'
-          }}
-          onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
-          onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
-          loading="lazy"
-        />
+        {crop.image && !imageFailed ? (
+          <img
+            src={crop.image}
+            alt={cropName}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transition: 'transform 400ms ease'
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
+            onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
+            loading="lazy"
+            onError={() => setImageFailed(true)}
+          />
+        ) : (
+          <div
+            aria-label={`No image available for ${cropName}`}
+            style={{
+              width: '100%',
+              height: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'var(--primary-50)',
+              color: 'var(--primary-800)',
+              fontSize: '0.9rem',
+              fontWeight: 600,
+              textAlign: 'center',
+              padding: '1rem'
+            }}
+          >
+            Image coming soon
+          </div>
+        )}
         <div style={{
           position: 'absolute',
           top: '0.75rem',
@@ -59,12 +86,12 @@ export default function CropCard({ crop, onSelectCrop, onQuickOrder }) {
             {crop.category}
           </span>
           <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#f59e0b' }}>
-            ★ {crop.farmer.rating} <span style={{ color: 'var(--text-light)', fontSize: '0.75rem' }}>({crop.farmer.reviewsCount})</span>
+            ★ {crop.farmer.rating ?? '—'} {crop.farmer.rating !== null && <span style={{ color: 'var(--text-light)', fontSize: '0.75rem' }}>({crop.farmer.reviewsCount})</span>}
           </span>
         </div>
 
         <h3 style={{ fontSize: '1.15rem', marginBottom: '0.2rem', color: 'var(--text-main)' }}>
-          {crop.name}
+          {cropName}
         </h3>
         <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
           {crop.hindiName} • Harvested {crop.harvestDate}
@@ -102,12 +129,16 @@ export default function CropCard({ crop, onSelectCrop, onQuickOrder }) {
           </div>
 
           <div className="flex gap-2">
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={() => onSelectCrop(crop)}
-            >
-              View & Order
-            </button>
+            {sampleOnly ? (
+              <span className="badge badge-amber" title="Illustrative data only">Sample only</span>
+            ) : (
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => onSelectCrop(crop)}
+              >
+                View & Order
+              </button>
+            )}
           </div>
         </div>
       </div>

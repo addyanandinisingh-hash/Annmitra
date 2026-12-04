@@ -602,6 +602,7 @@ export const PRICE_SUGGESTIONS = [
   },
   {
     crop: 'Nashik Red Onion',
+
     marketAverage: '₹30 - ₹34 / kg',
     recommended: '₹32 / kg',
     trend: 'Stable',
@@ -613,5 +614,4 @@ export const PRICE_SUGGESTIONS = [
     recommended: '₹55 / kg',
     trend: 'High Demand',
     explanation: 'Strong export and processing demand across Andhra Pradesh mandis.'
-  }
-];
+  }];

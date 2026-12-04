@@ -1,616 +1,191 @@
-import React, { useState } from 'react';
-import { PRICE_SUGGESTIONS, CATEGORIES } from '../data/mockData';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { PRICE_SUGGESTIONS } from '../data/mockData';
+import { getApiErrorMessage } from '../api/client';
+import { getUserProfile, updateUserProfile } from '../api/buyer';
+import { getFarmerProfile, updateFarmerProfile, listMyCrops, createCropListing, updateCropListing, deleteCropListing, listFarmerOrders, getFarmerOrder, updateFarmerOrderStatus } from '../api/farmer';
+import { listCategories } from '../api/marketplace';
+import FarmerOrderDetailModal from '../components/FarmerOrderDetailModal';
 
-export default function FarmerDashboard({ currentUser, crops, setCrops, showToast }) {
+const EMPTY_LISTING = { categoryId: '', cropName: '', hindiName: '', description: '', pricePerUnit: '', unit: 'KG', minOrderQty: '', availableQty: '', harvestDate: '', badge: '', imageUrl: '' };
+const STATUS_LABELS = { PENDING: 'Pending', ACCEPTED: 'Accepted', DISPATCHED: 'Dispatched', DELIVERED: 'Delivered', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
+function statusLabel(status) { return STATUS_LABELS[status] || status || 'Unknown'; }
+function statusClass(status) { return status === 'DELIVERED' ? 'badge-green' : status === 'REJECTED' || status === 'CANCELLED' ? 'badge-blue' : 'badge-amber'; }
+function formatDate(value) { return value ? new Date(value).toLocaleString() : '—'; }
+
+export default function FarmerDashboard({ currentUser, showToast }) {
   const [activeTab, setActiveTab] = useState('orders');
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [profile, setProfile] = useState({ name: '', phone: '' });
+  const [farmerProfile, setFarmerProfile] = useState({ farmName: '', farmLocation: '', mandiRegion: '' });
+  const [categories, setCategories] = useState([]);
+  const [listings, setListings] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [orderPagination, setOrderPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const [orderPage, setOrderPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [listingSaving, setListingSaving] = useState(false);
+  const [showListingForm, setShowListingForm] = useState(false);
+  const [editingListingId, setEditingListingId] = useState(null);
+  const [listingForm, setListingForm] = useState(EMPTY_LISTING);
+  const [listingError, setListingError] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [orderLoading, setOrderLoading] = useState(false);
+  const [orderError, setOrderError] = useState('');
+  const [statusSaving, setStatusSaving] = useState(false);
 
-  // Incoming orders interactive state
-  const [orders, setOrders] = useState([
-    {
-      orderId: 'ORD-2026-894',
-      buyerName: 'Priya Sharma (Retail Buyer)',
-      cropName: 'Desi Hybrid Tomato',
-      quantity: '50 kg',
-      totalAmount: 1200,
-      placedAt: '2 hours ago',
-      status: 'Pending',
-      address: 'Shop 14, APMC Market, Vashi, Navi Mumbai'
-    },
-    {
-      orderId: 'ORD-2026-889',
-      buyerName: 'FreshBasket Supermarket',
-      cropName: 'Organic Palak (Spinach)',
-      quantity: '40 kg',
-      totalAmount: 1120,
-      placedAt: '5 hours ago',
-      status: 'Pending',
-      address: 'Warehouse 3, Chakan Industrial Area, Pune'
-    },
-    {
-      orderId: 'ORD-2026-872',
-      buyerName: 'Amit Verma (Home Consumer)',
-      cropName: 'Tender Okra / Bhindi',
-      quantity: '15 kg',
-      totalAmount: 630,
-      placedAt: 'Yesterday',
-      status: 'Accepted',
-      address: 'Flat 402, Green Acres, Thane West'
-    },
-    {
-      orderId: 'ORD-2026-860',
-      buyerName: 'Swiggy Instamart Hub',
-      cropName: 'Snowball Cauliflower',
-      quantity: '120 kg',
-      totalAmount: 3600,
-      placedAt: '18 Nov 2026',
-      status: 'Completed',
-      address: 'Fulfillment Hub 7, Bhiwandi'
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const [user, farmer, categoryResult, listingResult, orderResult] = await Promise.all([
+        getUserProfile(),
+        getFarmerProfile().catch((error) => {
+          if (error?.status === 404) return null;
+          throw error;
+        }),
+        listCategories(),
+        listMyCrops(),
+        listFarmerOrders(orderPage, 20),
+      ]);
+      setProfile({ name: user?.name || '', phone: user?.phone || '' });
+      setFarmerProfile({ farmName: farmer?.farmName || '', farmLocation: farmer?.farmLocation || '', mandiRegion: farmer?.mandiRegion || '' });
+      setCategories(categoryResult.filter((category) => category.id !== 'all'));
+      setListings(listingResult.crops);
+      setOrders(orderResult.farmerOrders);
+      setOrderPagination(orderResult.pagination);
+    } catch (error) {
+      setErrorMessage(getApiErrorMessage(error, 'Unable to load farmer dashboard.'));
+    } finally {
+      setLoading(false);
     }
-  ]);
+  }, [orderPage]);
 
-  // Form state for adding new crop
-  const [newCropName, setNewCropName] = useState('');
-  const [newHindiName, setNewHindiName] = useState('');
-  const [newCategory, setNewCategory] = useState('vegetables');
-  const [newPrice, setNewPrice] = useState('');
-  const [newUnit, setNewUnit] = useState('kg');
-  const [newQuantity, setNewQuantity] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [newHarvestDate, setNewHarvestDate] = useState('2026-11-21');
-  const [newImageUrl, setNewImageUrl] = useState('');
+  useEffect(() => { loadDashboard(); }, [loadDashboard]);
 
-  // Stats calculation
-  const pendingCount = orders.filter(o => o.status === 'Pending').length;
-  const acceptedCount = orders.filter(o => o.status === 'Accepted').length;
-  const completedCount = orders.filter(o => o.status === 'Completed').length;
-
-  const handleUpdateOrderStatus = (orderId, newStatus) => {
-    setOrders(prev => prev.map(o => o.orderId === orderId ? { ...o, status: newStatus } : o));
-    showToast(`Order ${orderId} marked as ${newStatus}! (Recorded in 4NF ORDER_STATUS_HISTORY)`);
+  const refreshListings = async () => {
+    const result = await listMyCrops();
+    setListings(result.crops);
   };
 
-  const handleAddCropSubmit = (e) => {
-    e.preventDefault();
-    const newCrop = {
-      id: Date.now(),
-      name: newCropName,
-      hindiName: newHindiName || newCropName,
-      category: newCategory,
-      price: Number(newPrice),
-      unit: newUnit,
-      minOrder: 5,
-      availableQuantity: Number(newQuantity),
-      harvestDate: newHarvestDate,
-      description: newDescription || 'Fresh harvest directly from farm.',
-      image: newImageUrl || 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=600&q=80',
-      farmer: {
-        id: currentUser ? currentUser.id : 101,
-        name: currentUser ? currentUser.name : 'Ramesh Patel',
-        farmName: currentUser ? (currentUser.farmName || 'Patel Organic Farms') : 'Patel Organic Farms',
-        location: currentUser ? (currentUser.location || 'Nashik, Maharashtra') : 'Nashik, Maharashtra',
-        rating: 4.9,
-        reviewsCount: 1,
-        verified: true,
-        phone: '+91 98231 45678'
-      },
-      badge: 'New Harvest'
-    };
-
-    setCrops(prev => [newCrop, ...prev]);
-    showToast(`Crop "${newCropName}" added to Marketplace!`);
-    setShowAddModal(false);
-    // Reset form
-    setNewCropName('');
-    setNewHindiName('');
-    setNewPrice('');
-    setNewQuantity('');
-    setNewDescription('');
-    setNewImageUrl('');
+  const refreshOrders = async () => {
+    const result = await listFarmerOrders(orderPage, 20);
+    setOrders(result.farmerOrders);
+    setOrderPagination(result.pagination);
   };
+
+  const handleProfileSave = async (event) => {
+    event.preventDefault();
+    setProfileSaving(true);
+    setErrorMessage('');
+    try {
+      await Promise.all([
+        updateUserProfile({ name: profile.name, phone: profile.phone || null }),
+        updateFarmerProfile(farmerProfile),
+      ]);
+      showToast('Farmer profile saved successfully.');
+    } catch (error) {
+      setErrorMessage(getApiErrorMessage(error, 'Unable to save farmer profile.'));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const validateListing = () => {
+    const price = Number(listingForm.pricePerUnit);
+    const minOrder = Number(listingForm.minOrderQty);
+    const available = Number(listingForm.availableQty);
+    if (!listingForm.categoryId || !listingForm.cropName.trim() || listingForm.description.trim().length < 5 || !listingForm.harvestDate) return 'Category, crop name, description, and harvest date are required.';
+    if (!Number.isFinite(price) || price <= 0) return 'Price must be greater than zero.';
+    if (!Number.isInteger(minOrder) || minOrder <= 0) return 'Minimum order quantity must be a positive integer.';
+    if (!Number.isInteger(available) || available < 0) return 'Available quantity must be a non-negative integer.';
+    if (listingForm.imageUrl.trim()) {
+      try { const url = new URL(listingForm.imageUrl.trim()); if (!['http:', 'https:'].includes(url.protocol)) return 'Image URL must use http or https.'; } catch { return 'Image URL must be a valid http or https URL.'; }
+    }
+    return '';
+  };
+
+  const handleListingSubmit = async (event) => {
+    event.preventDefault();
+    const validationError = validateListing();
+    if (validationError) { setListingError(validationError); return; }
+    setListingSaving(true);
+    setListingError('');
+    try {
+      if (editingListingId) await updateCropListing(editingListingId, listingForm);
+      else await createCropListing(listingForm);
+      await refreshListings();
+      setListingForm(EMPTY_LISTING);
+      setEditingListingId(null);
+      setShowListingForm(false);
+      showToast(editingListingId ? 'Crop listing updated successfully.' : 'Crop listing created successfully.');
+    } catch (error) {
+      setListingError(getApiErrorMessage(error, 'Unable to save crop listing.'));
+    } finally {
+      setListingSaving(false);
+    }
+  };
+
+  const beginEdit = (listing) => {
+    setEditingListingId(listing.listingId);
+    setListingForm({ categoryId: listing.categoryId || '', cropName: listing.name || '', hindiName: listing.hindiName || '', description: listing.description || '', pricePerUnit: listing.price || '', unit: String(listing.unit || 'KG').toUpperCase(), minOrderQty: listing.minOrder || '', availableQty: listing.availableQuantity ?? '', harvestDate: listing.harvestDate || '', badge: listing.badge || '', imageUrl: listing.images?.[0]?.imageUrl || '' });
+    setListingError('');
+    setShowListingForm(true);
+  };
+
+  const handleDelete = async (listingId) => {
+    if (!window.confirm('Delete this crop listing?')) return;
+    try { await deleteCropListing(listingId); await refreshListings(); showToast('Crop listing deleted successfully.'); } catch (error) { showToast(getApiErrorMessage(error, 'Unable to delete crop listing.')); }
+  };
+
+  const openOrder = async (farmerOrderId) => {
+    setOrderLoading(true); setOrderError('');
+    try { setSelectedOrder(await getFarmerOrder(farmerOrderId)); } catch (error) { setOrderError(getApiErrorMessage(error, 'Unable to load order details.')); } finally { setOrderLoading(false); }
+  };
+
+  const handleStatusUpdate = async (farmerOrderId, status) => {
+    setStatusSaving(true);
+    try {
+      const updated = await updateFarmerOrderStatus(farmerOrderId, status);
+      setSelectedOrder(updated);
+      await refreshOrders();
+      showToast(`Order status updated to ${statusLabel(status)}.`);
+    } catch (error) { showToast(getApiErrorMessage(error, 'Unable to update order status.')); } finally { setStatusSaving(false); }
+  };
+
+  const pendingCount = orders.filter((order) => order.currentStatus === 'PENDING').length;
+  const activeCount = orders.filter((order) => ['ACCEPTED', 'DISPATCHED'].includes(order.currentStatus)).length;
+  const deliveredCount = orders.filter((order) => order.currentStatus === 'DELIVERED').length;
+
+  const tabButton = (tab, label) => <button type="button" onClick={() => setActiveTab(tab)} style={{ padding: '0.85rem 1.25rem', background: 'transparent', border: 'none', borderBottom: activeTab === tab ? '3px solid var(--primary-600)' : '3px solid transparent', fontWeight: 700, fontSize: '1rem', color: activeTab === tab ? 'var(--primary-800)' : 'var(--text-muted)', cursor: 'pointer' }}>{label}</button>;
 
   return (
     <div style={{ padding: '2.5rem 0 4rem' }}>
       <div className="container">
-        {/* Farmer Profile Header */}
-        <div style={{
-          background: 'linear-gradient(135deg, var(--primary-900), var(--primary-800))',
-          borderRadius: 'var(--radius-xl)',
-          padding: '2rem 2.25rem',
-          color: 'white',
-          marginBottom: '2rem',
-          boxShadow: 'var(--shadow-lg)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1.5rem'
-        }}>
-          <div className="flex items-center gap-4">
-            <div style={{
-              width: '4rem',
-              height: '4rem',
-              borderRadius: 'var(--radius-full)',
-              background: 'var(--primary-700)',
-              border: '2px solid var(--primary-400)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '2rem'
-            }}>
-              👨‍🌾
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 style={{ fontSize: '1.85rem', color: '#ffffff' }}>
-                  {currentUser ? currentUser.name : 'Ramesh Patel'}
-                </h1>
-                <span className="badge badge-green" style={{ background: '#22c55e', color: '#052e16' }}>
-                  ✓ Verified Kisan
-                </span>
-              </div>
-              <p style={{ color: 'var(--primary-200)', marginTop: '0.2rem' }}>
-                {currentUser?.farmName || 'Patel Organic Farms'} • 📍 {currentUser?.location || 'Nashik, Maharashtra'} • ID: <code>FARMER_101</code>
-              </p>
-            </div>
-          </div>
-
-          <button
-            className="btn btn-accent btn-lg"
-            onClick={() => setShowAddModal(true)}
-            style={{ boxShadow: '0 4px 15px rgba(217, 119, 6, 0.4)' }}
-          >
-            ➕ List New Crop
-          </button>
+        <div style={{ background: 'linear-gradient(135deg, var(--primary-900), var(--primary-800))', borderRadius: 'var(--radius-xl)', padding: '2rem 2.25rem', color: 'white', marginBottom: '2rem', boxShadow: 'var(--shadow-lg)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.5rem' }}>
+          <div className="flex items-center gap-4"><div style={{ width: '4rem', height: '4rem', borderRadius: 'var(--radius-full)', background: 'var(--primary-700)', border: '2px solid var(--primary-400)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '2rem' }}>👨‍🌾</div><div><h1 style={{ fontSize: '1.85rem', color: '#ffffff' }}>{profile.name || currentUser?.name || 'Farmer Dashboard'}</h1><p style={{ color: 'var(--primary-200)', marginTop: '0.2rem' }}>{farmerProfile.farmName || 'Farmer account'} · {farmerProfile.farmLocation || 'Farm location not set'}</p></div></div><button className="btn btn-accent btn-lg" onClick={() => { setEditingListingId(null); setListingForm(EMPTY_LISTING); setListingError(''); setShowListingForm(true); }}>➕ List New Crop</button>
         </div>
 
-        {/* Statistical Metric Cards */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '1.25rem',
-          marginBottom: '2.5rem'
-        }}>
-          <div className="stat-card">
-            <div className="stat-icon" style={{ background: 'var(--primary-100)', color: 'var(--primary-800)' }}>
-              🌾
-            </div>
-            <div>
-              <div className="stat-val">{crops.filter(c => c.farmer.name === (currentUser?.name || 'Ramesh Patel')).length || 4}</div>
-              <div className="stat-label">Active Listings</div>
-            </div>
-          </div>
+        {errorMessage && <div role="alert" style={{ color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', padding: '0.75rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem' }}>{errorMessage}</div>}
+        {loading ? <div role="status" className="card" style={{ padding: '2rem', textAlign: 'center', marginBottom: '2rem' }}>Loading farmer dashboard…</div> : <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}><div className="stat-card"><div className="stat-icon" style={{ background: 'var(--primary-100)', color: 'var(--primary-800)' }}>🌾</div><div><div className="stat-val">{listings.length}</div><div className="stat-label">My Listings</div></div></div><div className="stat-card"><div className="stat-icon" style={{ background: '#fef3c7', color: '#b45309' }}>⏳</div><div><div className="stat-val" style={{ color: '#b45309' }}>{pendingCount}</div><div className="stat-label">Pending Orders</div></div></div><div className="stat-card"><div className="stat-icon" style={{ background: '#dbeafe', color: '#1d4ed8' }}>🚚</div><div><div className="stat-val" style={{ color: '#1d4ed8' }}>{activeCount}</div><div className="stat-label">Accepted / Dispatched</div></div></div><div className="stat-card"><div className="stat-icon" style={{ background: '#dcfce7', color: '#15803d' }}>✅</div><div><div className="stat-val" style={{ color: '#15803d' }}>{deliveredCount}</div><div className="stat-label">Delivered</div></div></div></div>
 
-          <div className="stat-card">
-            <div className="stat-icon" style={{ background: '#fef3c7', color: '#b45309' }}>
-              ⏳
-            </div>
-            <div>
-              <div className="stat-val" style={{ color: '#b45309' }}>{pendingCount}</div>
-              <div className="stat-label">Pending Orders</div>
-            </div>
-          </div>
+          <div style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid var(--surface-border)', marginBottom: '2rem', overflowX: 'auto' }}>{tabButton('orders', `📦 Orders (${orderPagination.total})`)}{tabButton('listings', `🌱 My Listings (${listings.length})`)}{tabButton('profile', '👨‍🌾 Profile')}{tabButton('suggestions', '🤖 Price Suggestions')}</div>
 
-          <div className="stat-card">
-            <div className="stat-icon" style={{ background: '#dbeafe', color: '#1d4ed8' }}>
-              🚚
-            </div>
-            <div>
-              <div className="stat-val" style={{ color: '#1d4ed8' }}>{acceptedCount}</div>
-              <div className="stat-label">Accepted / In Transit</div>
-            </div>
-          </div>
+          {activeTab === 'orders' && <div><div className="flex justify-between items-center" style={{ marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}><div><h2 style={{ fontSize: '1.25rem' }}>Incoming farmer orders</h2><p style={{ fontSize: '0.84rem', marginTop: '0.2rem' }}>Buyer information shown here is limited to fulfillment details returned by the backend.</p></div><button type="button" className="btn btn-outline btn-sm" onClick={refreshOrders}>↻ Refresh</button></div>{orders.length === 0 ? <div className="card" style={{ padding: '2.5rem', textAlign: 'center' }}><div style={{ fontSize: '2.5rem' }}>📦</div><h3>No assigned orders for this farmer</h3><p style={{ marginTop: '0.4rem' }}>Orders appear here only when a buyer places an order containing one of your listings and the backend assigns the farmer suborder to this logged-in farmer account.</p><button type="button" className="btn btn-outline btn-sm" style={{ marginTop: '1rem' }} onClick={refreshOrders}>Refresh assigned orders</button></div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>{orders.map((order) => <div key={order.farmerOrderId} className="card" style={{ padding: '1.25rem' }}><div className="flex justify-between items-center" style={{ gap: '1rem', flexWrap: 'wrap' }}><div><strong style={{ color: 'var(--primary-900)' }}>{order.subOrderCode}</strong><div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>{formatDate(order.order?.placedAt)} · {order.orderItems?.map((item) => `${item.cropNameSnapshot} (${item.quantity} ${String(item.unitSnapshot || '').toLowerCase()})`).join(', ')}</div></div><span className={`badge ${statusClass(order.currentStatus)}`}>{statusLabel(order.currentStatus)}</span></div><div className="flex justify-between items-center" style={{ gap: '1rem', flexWrap: 'wrap', marginTop: '0.9rem' }}><span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{order.fulfillmentMethod === 'PICKUP' ? 'Pickup' : `Delivery to ${order.order?.deliveryCity || 'buyer address'}`}</span><div className="flex gap-2"><button type="button" className="btn btn-outline btn-sm" onClick={() => openOrder(order.farmerOrderId)}>View details</button>{order.currentStatus === 'PENDING' && <><button type="button" className="btn btn-primary btn-sm" onClick={() => handleStatusUpdate(order.farmerOrderId, 'ACCEPTED')}>Accept</button><button type="button" className="btn btn-outline btn-sm" onClick={() => handleStatusUpdate(order.farmerOrderId, 'REJECTED')}>Reject</button></>}{order.currentStatus === 'ACCEPTED' && <><button type="button" className="btn btn-secondary btn-sm" onClick={() => handleStatusUpdate(order.farmerOrderId, 'DISPATCHED')}>Dispatch</button><button type="button" className="btn btn-outline btn-sm" onClick={() => handleStatusUpdate(order.farmerOrderId, 'REJECTED')}>Reject</button></>}{order.currentStatus === 'DISPATCHED' && <button type="button" className="btn btn-primary btn-sm" onClick={() => handleStatusUpdate(order.farmerOrderId, 'DELIVERED')}>Mark delivered</button>}</div></div></div>)}</div>}{!loading && orderPagination.totalPages > 1 && <div className="flex justify-between items-center" style={{ marginTop: '1.5rem' }}><button type="button" className="btn btn-outline btn-sm" disabled={orderPage <= 1} onClick={() => setOrderPage((currentPage) => currentPage - 1)}>← Previous</button><span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Page {orderPagination.page} of {orderPagination.totalPages}</span><button type="button" className="btn btn-outline btn-sm" disabled={orderPage >= orderPagination.totalPages} onClick={() => setOrderPage((currentPage) => currentPage + 1)}>Next →</button></div>}</div>}
 
-          <div className="stat-card">
-            <div className="stat-icon" style={{ background: '#dcfce7', color: '#15803d' }}>
-              💰
-            </div>
-            <div>
-              <div className="stat-val" style={{ color: '#15803d' }}>₹78,500</div>
-              <div className="stat-label">Total Realized Sales</div>
-            </div>
-          </div>
-        </div>
+          {activeTab === 'listings' && <div><div className="flex justify-between items-center" style={{ marginBottom: '1.25rem' }}><h2 style={{ fontSize: '1.25rem' }}>Your crop listings</h2><button type="button" className="btn btn-primary btn-sm" onClick={() => { setEditingListingId(null); setListingForm(EMPTY_LISTING); setShowListingForm(true); }}>＋ Add crop</button></div>{listings.length === 0 ? <div className="card" style={{ padding: '2.5rem', textAlign: 'center' }}><h3>No listings yet</h3><button type="button" className="btn btn-primary" style={{ marginTop: '1rem' }} onClick={() => setShowListingForm(true)}>Create your first listing</button></div> : <div className="card" style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}><thead style={{ background: 'var(--surface-alt)' }}><tr><th style={{ padding: '0.85rem' }}>Crop</th><th style={{ padding: '0.85rem' }}>Category</th><th style={{ padding: '0.85rem' }}>Price</th><th style={{ padding: '0.85rem' }}>Stock</th><th style={{ padding: '0.85rem' }}>Status</th><th style={{ padding: '0.85rem' }}>Actions</th></tr></thead><tbody>{listings.map((listing) => <tr key={listing.listingId} style={{ borderBottom: '1px solid var(--surface-border)' }}><td style={{ padding: '0.85rem', fontWeight: 700 }}>{listing.name}<div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{listing.hindiName}</div></td><td style={{ padding: '0.85rem' }}>{listing.categoryName || listing.category}</td><td style={{ padding: '0.85rem', fontWeight: 700, color: 'var(--primary-800)' }}>₹{listing.price}/{listing.unit}</td><td style={{ padding: '0.85rem' }}>{listing.availableQuantity} {listing.unit}<div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Min {listing.minOrder}</div></td><td style={{ padding: '0.85rem' }}><span className={`badge ${listing.isAvailable ? 'badge-green' : 'badge-blue'}`}>{listing.isActive ? (listing.isAvailable ? 'Available' : 'Out of stock') : 'Inactive'}</span></td><td style={{ padding: '0.85rem' }}><div className="flex gap-2"><button type="button" className="btn btn-outline btn-sm" onClick={() => beginEdit(listing)}>Edit</button><button type="button" className="btn btn-outline btn-sm" onClick={() => handleDelete(listing.listingId)}>Delete</button></div></td></tr>)}</tbody></table></div>}</div>}
 
-        {/* Dashboard Tabs */}
-        <div style={{
-          display: 'flex',
-          gap: '1rem',
-          borderBottom: '1px solid var(--surface-border)',
-          marginBottom: '2rem'
-        }}>
-          <button
-            onClick={() => setActiveTab('orders')}
-            style={{
-              padding: '0.85rem 1.25rem',
-              background: 'transparent',
-              border: 'none',
-              borderBottom: activeTab === 'orders' ? '3px solid var(--primary-600)' : '3px solid transparent',
-              fontWeight: 700,
-              fontSize: '1rem',
-              color: activeTab === 'orders' ? 'var(--primary-800)' : 'var(--text-muted)',
-              cursor: 'pointer'
-            }}
-          >
-            📦 Incoming Buyer Orders ({orders.length})
-          </button>
+          {activeTab === 'profile' && <form onSubmit={handleProfileSave} className="card" style={{ padding: '1.5rem' }}><div className="flex justify-between items-center" style={{ flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}><div><h2 style={{ fontSize: '1.25rem' }}>Farmer profile</h2><p style={{ fontSize: '0.84rem', marginTop: '0.25rem' }}>Only supported profile fields are editable here.</p></div><span className="badge badge-amber">Pickup configuration unavailable</span></div><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem' }}><div className="input-group"><label className="input-label">Full name</label><input className="input-field" value={profile.name} onChange={(event) => setProfile({ ...profile, name: event.target.value })} required minLength={2} /></div><div className="input-group"><label className="input-label">Phone</label><input className="input-field" value={profile.phone} onChange={(event) => setProfile({ ...profile, phone: event.target.value })} placeholder="Optional" /></div><div className="input-group"><label className="input-label">Farm name</label><input className="input-field" value={farmerProfile.farmName} onChange={(event) => setFarmerProfile({ ...farmerProfile, farmName: event.target.value })} required minLength={2} /></div><div className="input-group"><label className="input-label">Farm location</label><input className="input-field" value={farmerProfile.farmLocation} onChange={(event) => setFarmerProfile({ ...farmerProfile, farmLocation: event.target.value })} required minLength={2} /></div><div className="input-group"><label className="input-label">Mandi region</label><input className="input-field" value={farmerProfile.mandiRegion} onChange={(event) => setFarmerProfile({ ...farmerProfile, mandiRegion: event.target.value })} required minLength={2} /></div></div><button type="submit" className="btn btn-primary" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save farmer profile'}</button><p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.85rem' }}>Pickup details are not exposed by the current farmer-profile API, so no pickup controls are shown.</p></form>}
 
-          <button
-            onClick={() => setActiveTab('listings')}
-            style={{
-              padding: '0.85rem 1.25rem',
-              background: 'transparent',
-              border: 'none',
-              borderBottom: activeTab === 'listings' ? '3px solid var(--primary-600)' : '3px solid transparent',
-              fontWeight: 700,
-              fontSize: '1rem',
-              color: activeTab === 'listings' ? 'var(--primary-800)' : 'var(--text-muted)',
-              cursor: 'pointer'
-            }}
-          >
-            🌱 My Crop Listings
-          </button>
-
-          <button
-            onClick={() => setActiveTab('suggestions')}
-            style={{
-              padding: '0.85rem 1.25rem',
-              background: 'transparent',
-              border: 'none',
-              borderBottom: activeTab === 'suggestions' ? '3px solid var(--accent-amber)' : '3px solid transparent',
-              fontWeight: 700,
-              fontSize: '1rem',
-              color: activeTab === 'suggestions' ? 'var(--accent-amber)' : 'var(--text-muted)',
-              cursor: 'pointer'
-            }}
-          >
-            🤖 AI Crop-Price Suggestions
-          </button>
-        </div>
-
-        {/* TAB 1: ORDERS */}
-        {activeTab === 'orders' && (
-          <div>
-            <div className="flex justify-between items-center" style={{ marginBottom: '1.25rem' }}>
-              <h3 style={{ fontSize: '1.25rem', color: 'var(--text-main)' }}>Buyer Order Requests</h3>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                Persistent in MySQL <code>ORDERS</code> & <code>ORDER_ITEMS</code> tables
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {orders.map((order) => (
-                <div
-                  key={order.orderId}
-                  className="card"
-                  style={{
-                    padding: '1.5rem',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '1.5rem'
-                  }}
-                >
-                  <div style={{ flex: '1 1 300px' }}>
-                    <div className="flex items-center gap-2" style={{ marginBottom: '0.35rem' }}>
-                      <span style={{ fontWeight: 800, color: 'var(--primary-900)' }}>{order.orderId}</span>
-                      <span
-                        className="badge"
-                        style={{
-                          background: order.status === 'Pending' ? '#fef3c7' : (order.status === 'Accepted' ? '#dbeafe' : '#dcfce7'),
-                          color: order.status === 'Pending' ? '#92400e' : (order.status === 'Accepted' ? '#1e40af' : '#166534')
-                        }}
-                      >
-                        {order.status}
-                      </span>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>• {order.placedAt}</span>
-                    </div>
-
-                    <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.25rem' }}>
-                      {order.cropName} — {order.quantity}
-                    </div>
-
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                      Buyer: <strong>{order.buyerName}</strong> • Delivery: {order.address}
-                    </div>
-                  </div>
-
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Payout Amount</div>
-                    <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--primary-800)', fontFamily: 'var(--font-heading)' }}>
-                      ₹{order.totalAmount.toLocaleString()}
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    {order.status === 'Pending' && (
-                      <>
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => handleUpdateOrderStatus(order.orderId, 'Accepted')}
-                        >
-                          ✓ Accept Order
-                        </button>
-                        <button
-                          className="btn btn-outline btn-sm"
-                          style={{ color: '#ef4444', borderColor: '#fca5a5' }}
-                          onClick={() => handleUpdateOrderStatus(order.orderId, 'Rejected')}
-                        >
-                          ✕ Reject
-                        </button>
-                      </>
-                    )}
-
-                    {order.status === 'Accepted' && (
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleUpdateOrderStatus(order.orderId, 'Completed')}
-                      >
-                        🚚 Mark Delivered
-                      </button>
-                    )}
-
-                    {order.status === 'Completed' && (
-                      <span style={{ fontSize: '0.85rem', color: 'var(--primary-700)', fontWeight: 600 }}>
-                        ✓ Order Fulfilled
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: LISTINGS */}
-        {activeTab === 'listings' && (
-          <div>
-            <div className="flex justify-between items-center" style={{ marginBottom: '1.25rem' }}>
-              <h3 style={{ fontSize: '1.25rem', color: 'var(--text-main)' }}>Your Live Farm Listings</h3>
-              <button className="btn btn-primary btn-sm" onClick={() => setShowAddModal(true)}>
-                ➕ Add New Crop
-              </button>
-            </div>
-
-            <div style={{
-              background: 'var(--surface)',
-              borderRadius: 'var(--radius-lg)',
-              border: '1px solid var(--surface-border)',
-              overflow: 'hidden'
-            }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
-                <thead style={{ background: 'var(--surface-alt)', borderBottom: '1px solid var(--surface-border)' }}>
-                  <tr>
-                    <th style={{ padding: '0.85rem 1rem' }}>Crop Produce</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Category</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Price</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Available Stock</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Harvest Date</th>
-                    <th style={{ padding: '0.85rem 1rem' }}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {crops.slice(0, 6).map((c) => (
-                    <tr key={c.id} style={{ borderBottom: '1px solid var(--surface-border)' }}>
-                      <td style={{ padding: '0.85rem 1rem' }}>
-                        <div className="flex items-center gap-3">
-                          <img src={c.image} alt={c.name} style={{ width: '2.5rem', height: '2.5rem', borderRadius: 'var(--radius-sm)', objectFit: 'cover' }} />
-                          <div>
-                            <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{c.name}</div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{c.hindiName}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td style={{ padding: '0.85rem 1rem', textTransform: 'capitalize' }}>{c.category}</td>
-                      <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: 'var(--primary-800)' }}>
-                        ₹{c.price}/{c.unit}
-                      </td>
-                      <td style={{ padding: '0.85rem 1rem' }}>{c.availableQuantity} {c.unit}</td>
-                      <td style={{ padding: '0.85rem 1rem', color: 'var(--text-muted)' }}>{c.harvestDate}</td>
-                      <td style={{ padding: '0.85rem 1rem' }}>
-                        <span className="badge badge-green">Active</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: PRICE SUGGESTIONS */}
-        {activeTab === 'suggestions' && (
-          <div>
-            <div style={{
-              background: 'linear-gradient(135deg, #fef3c7, #fffbeb)',
-              padding: '1.5rem',
-              borderRadius: 'var(--radius-lg)',
-              border: '1px solid #fde68a',
-              marginBottom: '2rem'
-            }}>
-              <div className="flex items-center gap-2" style={{ marginBottom: '0.5rem' }}>
-                <span style={{ fontSize: '1.5rem' }}>🤖</span>
-                <h3 style={{ fontSize: '1.25rem', color: '#92400e' }}>
-                  Intelligent Crop-Price Engine (Python Module Preview)
-                </h3>
-              </div>
-              <p style={{ color: '#78350f', fontSize: '0.92rem', lineHeight: 1.5 }}>
-                Annmitra connects with our Python statistical analytics engine to compare regional APMC mandi rates, historical averages, and local supply levels. Suggestions are explainable and purely advisory — <strong>you always decide your final selling price.</strong>
-              </p>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
-              {PRICE_SUGGESTIONS.map((sug, idx) => (
-                <div key={idx} className="card" style={{ padding: '1.5rem' }}>
-                  <div className="flex justify-between items-center" style={{ marginBottom: '0.75rem' }}>
-                    <h4 style={{ fontSize: '1.15rem', color: 'var(--text-main)' }}>{sug.crop}</h4>
-                    <span className="badge badge-amber">{sug.trend}</span>
-                  </div>
-
-                  <div style={{
-                    background: 'var(--surface-alt)',
-                    padding: '0.85rem 1rem',
-                    borderRadius: 'var(--radius-md)',
-                    marginBottom: '1rem',
-                    display: 'flex',
-                    justifyContent: 'space-between'
-                  }}>
-                    <div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Mandi Average</div>
-                      <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{sug.marketAverage}</div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--primary-800)', fontWeight: 600 }}>Suggested Direct Price</div>
-                      <div style={{ fontWeight: 800, color: 'var(--primary-700)', fontSize: '1.1rem' }}>{sug.recommended}</div>
-                    </div>
-                  </div>
-
-                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                    <strong>Engine Rationale:</strong> {sug.explanation}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* MODAL: ADD NEW CROP */}
-        {showAddModal && (
-          <div className="modal-overlay" onClick={() => setShowAddModal(false)}>
-            <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '600px' }}>
-              <div style={{
-                padding: '1.25rem 1.5rem',
-                borderBottom: '1px solid var(--surface-border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center'
-              }}>
-                <h3 style={{ fontSize: '1.25rem', color: 'var(--primary-900)' }}>
-                  🌾 List New Crop on Annmitra
-                </h3>
-                <button onClick={() => setShowAddModal(false)} style={{ background: 'transparent', border: 'none', fontSize: '1.3rem', cursor: 'pointer' }}>✕</button>
-              </div>
-
-              <form onSubmit={handleAddCropSubmit} style={{ padding: '1.5rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                  <div className="input-group">
-                    <label className="input-label">Crop Name (English)</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Desi Hybrid Tomato"
-                      value={newCropName}
-                      onChange={(e) => setNewCropName(e.target.value)}
-                      className="input-field"
-                      required
-                    />
-                  </div>
-
-                  <div className="input-group">
-                    <label className="input-label">Crop Name (Hindi)</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. टमाटर"
-                      value={newHindiName}
-                      onChange={(e) => setNewHindiName(e.target.value)}
-                      className="input-field"
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                  <div className="input-group">
-                    <label className="input-label">Category</label>
-                    <select
-                      value={newCategory}
-                      onChange={(e) => setNewCategory(e.target.value)}
-                      className="select-field"
-                    >
-                      {CATEGORIES.filter(c => c.id !== 'all').map(c => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="input-group">
-                    <label className="input-label">Unit of Measure</label>
-                    <select
-                      value={newUnit}
-                      onChange={(e) => setNewUnit(e.target.value)}
-                      className="select-field"
-                    >
-                      <option value="kg">Kilogram (kg)</option>
-                      <option value="quintal">Quintal (100 kg)</option>
-                      <option value="crate">Crate (approx 20 kg)</option>
-                      <option value="dozen">Dozen</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                  <div className="input-group">
-                    <label className="input-label">Price per Unit (₹)</label>
-                    <input
-                      type="number"
-                      placeholder="e.g. 24"
-                      value={newPrice}
-                      onChange={(e) => setNewPrice(e.target.value)}
-                      className="input-field"
-                      required
-                    />
-                  </div>
-
-                  <div className="input-group">
-                    <label className="input-label">Available Quantity</label>
-                    <input
-                      type="number"
-                      placeholder="e.g. 500"
-                      value={newQuantity}
-                      onChange={(e) => setNewQuantity(e.target.value)}
-                      className="input-field"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="input-group">
-                  <label className="input-label">Photo Image URL (Demo)</label>
-                  <input
-                    type="url"
-                    placeholder="https://images.unsplash.com/..."
-                    value={newImageUrl}
-                    onChange={(e) => setNewImageUrl(e.target.value)}
-                    className="input-field"
-                  />
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Tip: Leave blank to use our default fresh farm produce image.
-                  </span>
-                </div>
-
-                <div className="input-group">
-                  <label className="input-label">Crop Quality & Description</label>
-                  <textarea
-                    rows="3"
-                    placeholder="Describe harvest quality, moisture, freshness..."
-                    value={newDescription}
-                    onChange={(e) => setNewDescription(e.target.value)}
-                    className="textarea-field"
-                  />
-                </div>
-
-                <div className="flex justify-between items-center" style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--surface-border)' }}>
-                  <button type="button" className="btn btn-outline" onClick={() => setShowAddModal(false)}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary btn-lg">
-                    Publish Listing to Marketplace
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
+          {activeTab === 'suggestions' && <div><div style={{ background: 'linear-gradient(135deg, #fef3c7, #fffbeb)', padding: '1.5rem', borderRadius: 'var(--radius-lg)', border: '1px solid #fde68a', marginBottom: '1.5rem' }}><h2 style={{ fontSize: '1.25rem', color: '#92400e' }}>🤖 Crop-price suggestions</h2><p style={{ color: '#78350f', fontSize: '0.9rem', marginTop: '0.4rem' }}>Advisory mock suggestions remain unchanged; no backend price-suggestion endpoint exists yet.</p></div><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>{PRICE_SUGGESTIONS.map((suggestion, index) => <div key={index} className="card" style={{ padding: '1.25rem' }}><div className="flex justify-between items-center"><strong>{suggestion.crop}</strong><span className="badge badge-amber">{suggestion.trend}</span></div><p style={{ marginTop: '0.75rem' }}>Market average: {suggestion.marketAverage}</p><p>Suggested: <strong>{suggestion.recommended}</strong></p></div>)}</div></div>}
+        </>}
       </div>
+
+      {showListingForm && <div className="modal-overlay" onClick={() => setShowListingForm(false)}><div className="modal-content" onClick={(event) => event.stopPropagation()} style={{ maxWidth: '720px' }}><div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid var(--surface-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2 style={{ fontSize: '1.3rem', color: 'var(--primary-900)' }}>{editingListingId ? 'Edit crop listing' : 'Create crop listing'}</h2><button type="button" onClick={() => setShowListingForm(false)} style={{ background: 'transparent', border: 'none', fontSize: '1.4rem', cursor: 'pointer' }}>✕</button></div><form onSubmit={handleListingSubmit} style={{ padding: '1.5rem' }}>{listingError && <div role="alert" style={{ color: '#b91c1c', background: '#fef2f2', padding: '0.75rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem' }}>{listingError}</div>}<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem' }}><div className="input-group"><label className="input-label">Crop name</label><input className="input-field" value={listingForm.cropName} onChange={(event) => setListingForm({ ...listingForm, cropName: event.target.value })} required /></div><div className="input-group"><label className="input-label">Hindi name</label><input className="input-field" value={listingForm.hindiName} onChange={(event) => setListingForm({ ...listingForm, hindiName: event.target.value })} /></div><div className="input-group"><label className="input-label">Category</label><select className="select-field" value={listingForm.categoryId} onChange={(event) => setListingForm({ ...listingForm, categoryId: event.target.value })} required><option value="">Select category</option>{categories.map((category) => <option key={category.categoryId} value={category.categoryId}>{category.name}</option>)}</select></div><div className="input-group"><label className="input-label">Unit</label><select className="select-field" value={listingForm.unit} onChange={(event) => setListingForm({ ...listingForm, unit: event.target.value })}><option value="KG">Kilogram</option><option value="QUINTAL">Quintal</option><option value="CRATE">Crate</option><option value="DOZEN">Dozen</option><option value="PIECE">Piece</option></select></div><div className="input-group"><label className="input-label">Price per unit</label><input className="input-field" type="number" min="0.01" step="0.01" value={listingForm.pricePerUnit} onChange={(event) => setListingForm({ ...listingForm, pricePerUnit: event.target.value })} required /></div><div className="input-group"><label className="input-label">Minimum order quantity</label><input className="input-field" type="number" min="1" step="1" value={listingForm.minOrderQty} onChange={(event) => setListingForm({ ...listingForm, minOrderQty: event.target.value })} required /></div><div className="input-group"><label className="input-label">Available quantity</label><input className="input-field" type="number" min="0" step="1" value={listingForm.availableQty} onChange={(event) => setListingForm({ ...listingForm, availableQty: event.target.value })} required /></div><div className="input-group"><label className="input-label">Harvest date</label><input className="input-field" type="date" value={listingForm.harvestDate} onChange={(event) => setListingForm({ ...listingForm, harvestDate: event.target.value })} required /></div><div className="input-group"><label className="input-label">Badge (optional)</label><input className="input-field" value={listingForm.badge} onChange={(event) => setListingForm({ ...listingForm, badge: event.target.value })} /></div><div className="input-group"><label className="input-label">Image URL (optional)</label><input className="input-field" type="url" placeholder="https://…" value={listingForm.imageUrl} onChange={(event) => setListingForm({ ...listingForm, imageUrl: event.target.value })} disabled={Boolean(editingListingId)} /><span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{editingListingId ? 'Image updates are not supported by the current listing update API.' : 'Must be an absolute http(s) URL.'}</span></div></div><div className="input-group"><label className="input-label">Description</label><textarea className="textarea-field" rows="4" value={listingForm.description} onChange={(event) => setListingForm({ ...listingForm, description: event.target.value })} required /></div><div className="flex justify-between items-center" style={{ marginTop: '1rem' }}><button type="button" className="btn btn-outline" onClick={() => setShowListingForm(false)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={listingSaving}>{listingSaving ? 'Saving…' : editingListingId ? 'Save listing' : 'Create listing'}</button></div></form></div></div>}
+      {orderLoading && <div className="toast" role="status"><span>🌿</span><span>Loading order details…</span></div>}
+      {orderError && <div className="toast" role="alert"><span>⚠️</span><span>{orderError}</span></div>}
+      {selectedOrder && <FarmerOrderDetailModal order={selectedOrder} onClose={() => setSelectedOrder(null)} onUpdateStatus={handleStatusUpdate} updating={statusSaving} />}
     </div>
   );
 }

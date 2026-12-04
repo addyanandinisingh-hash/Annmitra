@@ -33,6 +33,12 @@ function mapPrismaError(err) {
         code: 'NOT_FOUND',
         message: 'Requested record was not found',
       };
+    case 'P2034':
+      return {
+        statusCode: 409,
+        code: 'TRANSACTION_CONFLICT',
+        message: 'The request conflicted with another transaction; please retry',
+      };
     default:
       break;
   }

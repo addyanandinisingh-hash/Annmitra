@@ -1,313 +1,121 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import BuyerAccountPanel from '../components/BuyerAccountPanel';
+import OrderDetailModal from '../components/OrderDetailModal';
+import { getApiErrorMessage } from '../api/client';
+import { cancelBuyerOrder, cancelBuyerSuborder, getBuyerOrder, listBuyerOrders } from '../api/orders';
 
-export default function BuyerDashboard({ currentUser, buyerOrders, setBuyerOrders, setCurrentPage, showToast }) {
-  const [selectedOrderForReview, setSelectedOrderForReview] = useState(null);
-  const [reviewRating, setReviewRating] = useState(5);
-  const [reviewComment, setReviewComment] = useState('');
+const STATUS_LABELS = {
+  PENDING: 'Pending', ACCEPTED: 'Accepted', DISPATCHED: 'Dispatched', DELIVERED: 'Delivered',
+  REJECTED: 'Rejected', CANCELLED: 'Cancelled', PARTIALLY_PROCESSED: 'Partially processed',
+  CANCELLED_OR_REJECTED: 'Cancelled or rejected', COMPLETED: 'Completed',
+};
+function statusLabel(status) { return STATUS_LABELS[status] || status || 'Unknown'; }
+function statusClass(status) {
+  if (status === 'DELIVERED' || status === 'COMPLETED') return 'badge-green';
+  if (status === 'REJECTED' || status === 'CANCELLED' || status === 'CANCELLED_OR_REJECTED') return 'badge-blue';
+  return 'badge-amber';
+}
+function orderTotal(order) { return (order.farmerOrders || []).reduce((total, suborder) => total + (suborder.orderItems || []).reduce((subtotal, item) => subtotal + Number(item.quantity) * Number(item.unitPriceSnapshot), 0), 0); }
+function formatDate(value) { return value ? new Date(value).toLocaleString() : '—'; }
 
-  const handleReviewSubmit = (e) => {
-    e.preventDefault();
-    showToast(`Review for ${selectedOrderForReview.cropName} submitted! (Stored in 4NF REVIEWS table)`);
-    setSelectedOrderForReview(null);
-    setReviewComment('');
+export default function BuyerDashboard({ currentUser, setCurrentPage, showToast }) {
+  const [orders, setOrders] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+
+  const loadOrders = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const result = await listBuyerOrders(page, 20);
+      setOrders(result.orders);
+      setPagination(result.pagination);
+    } catch (error) {
+      setOrders([]);
+      setErrorMessage(getApiErrorMessage(error, 'Unable to load your orders.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [page]);
+
+  useEffect(() => { loadOrders(); }, [loadOrders]);
+
+  const openOrder = async (orderId) => {
+    setDetailLoading(true);
+    setDetailError('');
+    try {
+      setSelectedOrder(await getBuyerOrder(orderId));
+    } catch (error) {
+      setDetailError(getApiErrorMessage(error, 'Unable to load order details.'));
+    } finally {
+      setDetailLoading(false);
+    }
   };
 
-  const activeOrders = buyerOrders.filter(o => o.status !== 'Delivered' && o.status !== 'Cancelled');
-  const completedOrders = buyerOrders.filter(o => o.status === 'Delivered');
+  const refreshAfterCancellation = async (updatedOrder) => {
+    setSelectedOrder(updatedOrder);
+    await loadOrders();
+  };
+
+  const handleCancelOrder = async (orderId) => {
+    if (!window.confirm('Cancel all pending farmer suborders in this order?')) return;
+    setCancelling(true);
+    try {
+      await refreshAfterCancellation(await cancelBuyerOrder(orderId));
+      showToast('Pending suborders cancelled successfully.');
+    } catch (error) {
+      showToast(getApiErrorMessage(error, 'Unable to cancel this order.'));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const handleCancelSuborder = async (orderId, farmerOrderId) => {
+    if (!window.confirm('Cancel this pending farmer suborder?')) return;
+    setCancelling(true);
+    try {
+      await refreshAfterCancellation(await cancelBuyerSuborder(orderId, farmerOrderId));
+      showToast('Farmer suborder cancelled successfully.');
+    } catch (error) {
+      showToast(getApiErrorMessage(error, 'Unable to cancel this suborder.'));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const activeOrderCount = useMemo(() => orders.filter((order) => !['COMPLETED', 'CANCELLED', 'REJECTED', 'CANCELLED_OR_REJECTED'].includes(order.derivedStatus)).length, [orders]);
 
   return (
     <div style={{ padding: '2.5rem 0 4rem' }}>
       <div className="container">
-        {/* Buyer Header Banner */}
-        <div style={{
-          background: 'linear-gradient(135deg, #78350f, #b45309)',
-          borderRadius: 'var(--radius-xl)',
-          padding: '2rem 2.25rem',
-          color: 'white',
-          marginBottom: '2rem',
-          boxShadow: 'var(--shadow-lg)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1.5rem'
-        }}>
-          <div className="flex items-center gap-4">
-            <div style={{
-              width: '4rem',
-              height: '4rem',
-              borderRadius: 'var(--radius-full)',
-              background: 'rgba(255, 255, 255, 0.2)',
-              border: '2px solid rgba(255, 255, 255, 0.4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '2rem'
-            }}>
-              🛒
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 style={{ fontSize: '1.85rem', color: '#ffffff' }}>
-                  {currentUser?.name || 'Addya Singh'}
-                </h1>
-                <span className="badge badge-amber" style={{ background: '#fef3c7', color: '#92400e' }}>
-                  Verified Buyer
-                </span>
-              </div>
-              <p style={{ color: '#fed7aa', marginTop: '0.2rem' }}>
-                {currentUser?.buyerType || 'Retail Store & Household Consumer'} • 📍 {currentUser?.location || 'Mumbai, Maharashtra'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            className="btn btn-primary btn-lg"
-            onClick={() => setCurrentPage('marketplace')}
-            style={{ background: '#ffffff', color: 'var(--primary-900)' }}
-          >
-            🥦 Browse Fresh Crops
-          </button>
+        <div style={{ background: 'linear-gradient(135deg, #78350f, #b45309)', borderRadius: 'var(--radius-xl)', padding: '2rem 2.25rem', color: 'white', marginBottom: '2rem', boxShadow: 'var(--shadow-lg)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1.5rem' }}>
+          <div className="flex items-center gap-4"><div style={{ width: '4rem', height: '4rem', borderRadius: 'var(--radius-full)', background: 'rgba(255, 255, 255, 0.2)', border: '2px solid rgba(255, 255, 255, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '2rem' }}>🛒</div><div><h1 style={{ fontSize: '1.85rem', color: '#ffffff' }}>{currentUser?.name || 'Buyer Dashboard'}</h1><p style={{ color: '#fed7aa', marginTop: '0.2rem' }}>Real buyer orders and account management</p></div></div>
+          <button className="btn btn-primary btn-lg" onClick={() => setCurrentPage('marketplace')} style={{ background: '#ffffff', color: 'var(--primary-900)' }}>🥦 Browse Fresh Crops</button>
         </div>
 
-        {/* Statistical Metric Cards */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '1.25rem',
-          marginBottom: '2.5rem'
-        }}>
-          <div className="stat-card">
-            <div className="stat-icon" style={{ background: '#fef3c7', color: '#b45309' }}>
-              📦
-            </div>
-            <div>
-              <div className="stat-val">{buyerOrders.length}</div>
-              <div className="stat-label">Total Orders Placed</div>
-            </div>
-          </div>
+        <BuyerAccountPanel showToast={showToast} />
 
-          <div className="stat-card">
-            <div className="stat-icon" style={{ background: '#dbeafe', color: '#1d4ed8' }}>
-              🚚
-            </div>
-            <div>
-              <div className="stat-val" style={{ color: '#1d4ed8' }}>{activeOrders.length}</div>
-              <div className="stat-label">Active Dispatches</div>
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-icon" style={{ background: '#dcfce7', color: '#15803d' }}>
-              ✅
-            </div>
-            <div>
-              <div className="stat-val" style={{ color: '#15803d' }}>{completedOrders.length}</div>
-              <div className="stat-label">Delivered Purchases</div>
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-icon" style={{ background: 'var(--surface-alt)', color: 'var(--text-main)' }}>
-              📍
-            </div>
-            <div>
-              <div className="stat-val">2</div>
-              <div className="stat-label">Saved Addresses</div>
-            </div>
-          </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
+          <div className="stat-card"><div className="stat-icon" style={{ background: '#fef3c7', color: '#b45309' }}>📦</div><div><div className="stat-val">{pagination.total}</div><div className="stat-label">Total Orders</div></div></div>
+          <div className="stat-card"><div className="stat-icon" style={{ background: '#dbeafe', color: '#1d4ed8' }}>🚚</div><div><div className="stat-val" style={{ color: '#1d4ed8' }}>{activeOrderCount}</div><div className="stat-label">Active Orders</div></div></div>
+          <div className="stat-card"><div className="stat-icon" style={{ background: '#dcfce7', color: '#15803d' }}>✅</div><div><div className="stat-val" style={{ color: '#15803d' }}>{orders.filter((order) => order.derivedStatus === 'COMPLETED').length}</div><div className="stat-label">Completed Orders</div></div></div>
         </div>
 
-        {/* Active Order Tracking */}
-        {activeOrders.length > 0 && (
-          <div style={{ marginBottom: '2.5rem' }}>
-            <h3 style={{ fontSize: '1.25rem', color: 'var(--text-main)', marginBottom: '1rem' }}>
-              🚚 Active Order Live Tracking
-            </h3>
+        <div className="flex justify-between items-center" style={{ marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}><div><h2 style={{ fontSize: '1.35rem' }}>Your orders</h2><p style={{ fontSize: '0.85rem', marginTop: '0.2rem' }}>Totals and item prices use immutable order snapshots.</p></div><button type="button" className="btn btn-outline btn-sm" onClick={loadOrders} disabled={loading}>↻ Refresh</button></div>
 
-            {activeOrders.map((order) => (
-              <div key={order.orderId} className="card" style={{ padding: '1.75rem', marginBottom: '1rem' }}>
-                <div className="flex justify-between items-center" style={{ marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <div>
-                    <span style={{ fontWeight: 800, color: 'var(--primary-900)', fontSize: '1.1rem' }}>
-                      {order.orderId}
-                    </span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginLeft: '0.5rem' }}>
-                      • Placed on {order.placedAt}
-                    </span>
-                  </div>
-                  <span className="badge badge-amber" style={{ fontSize: '0.82rem' }}>
-                    Status: {order.status}
-                  </span>
-                </div>
+        {errorMessage ? <div role="alert" className="card" style={{ padding: '2.5rem', textAlign: 'center', borderColor: '#fecaca' }}><p style={{ color: '#b91c1c', marginBottom: '1rem' }}>{errorMessage}</p><button type="button" className="btn btn-primary" onClick={loadOrders}>Retry</button></div> : loading ? <div role="status" className="card" style={{ padding: '2.5rem', textAlign: 'center' }}>Loading your orders…</div> : orders.length === 0 ? <div className="card" style={{ padding: '3rem', textAlign: 'center' }}><div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📦</div><h3>No orders yet</h3><p style={{ margin: '0.5rem 0 1.25rem' }}>Your confirmed orders will appear here.</p><button type="button" className="btn btn-primary" onClick={() => setCurrentPage('marketplace')}>Browse marketplace</button></div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>{orders.map((order) => { const pendingSuborders = order.farmerOrders?.filter((suborder) => suborder.currentStatus === 'PENDING') || []; const itemCount = order.farmerOrders?.reduce((count, suborder) => count + (suborder.orderItems?.length || 0), 0) || 0; return <div key={order.orderId} className="card" style={{ padding: '1.25rem' }}><div className="flex justify-between items-center" style={{ gap: '1rem', flexWrap: 'wrap' }}><div><strong style={{ color: 'var(--primary-900)' }}>{order.orderNumber || `Order #${order.orderId}`}</strong><div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>Placed {formatDate(order.placedAt)} · {itemCount} item line(s)</div></div><span className={`badge ${statusClass(order.derivedStatus)}`}>{statusLabel(order.derivedStatus)}</span></div><div className="flex justify-between items-center" style={{ gap: '1rem', flexWrap: 'wrap', marginTop: '1rem' }}><div><span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Order total</span><div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary-800)' }}>₹{orderTotal(order).toLocaleString()}</div></div><div className="flex gap-2"><button type="button" className="btn btn-outline btn-sm" onClick={() => openOrder(order.orderId)}>View details</button>{pendingSuborders.length > 0 && <button type="button" className="btn btn-outline btn-sm" onClick={() => handleCancelOrder(order.orderId)}>Cancel pending</button>}</div></div></div>; })}</div>}
 
-                <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.35rem' }}>
-                  {order.cropName} ({order.quantity})
-                </div>
-                <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '1.5rem' }}>
-                  Kisan: <strong>{order.farmerName}</strong> • Total Paid: <strong>₹{order.totalAmount.toLocaleString()}</strong>
-                </div>
-
-                {/* Tracking Progress Bar */}
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, 1fr)',
-                  gap: '0.5rem',
-                  position: 'relative',
-                  marginTop: '1rem'
-                }}>
-                  {[
-                    { step: 1, label: 'Order Placed', done: true },
-                    { step: 2, label: 'Accepted by Kisan', done: (order.trackingStep || 2) >= 2 },
-                    { step: 3, label: 'Dispatched / In Transit', done: (order.trackingStep || 2) >= 3 },
-                    { step: 4, label: 'Delivered', done: (order.trackingStep || 2) >= 4 }
-                  ].map((s) => (
-                    <div key={s.step} style={{ textAlign: 'center' }}>
-                      <div style={{
-                        height: '6px',
-                        borderRadius: 'var(--radius-full)',
-                        background: s.done ? 'var(--primary-500)' : 'var(--surface-border)',
-                        marginBottom: '0.5rem'
-                      }}></div>
-                      <div style={{
-                        fontSize: '0.78rem',
-                        fontWeight: s.done ? 700 : 500,
-                        color: s.done ? 'var(--primary-800)' : 'var(--text-light)'
-                      }}>
-                        {s.label}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Purchase History Table */}
-        <div>
-          <div className="flex justify-between items-center" style={{ marginBottom: '1.25rem' }}>
-            <h3 style={{ fontSize: '1.25rem', color: 'var(--text-main)' }}>
-              Complete Purchase History
-            </h3>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              Stored in MySQL <code>ORDERS</code> & <code>ORDER_ITEMS</code> tables
-            </span>
-          </div>
-
-          <div style={{
-            background: 'var(--surface)',
-            borderRadius: 'var(--radius-lg)',
-            border: '1px solid var(--surface-border)',
-            overflow: 'hidden',
-            boxShadow: 'var(--shadow-sm)'
-          }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
-              <thead style={{ background: 'var(--surface-alt)', borderBottom: '1px solid var(--surface-border)' }}>
-                <tr>
-                  <th style={{ padding: '0.85rem 1rem' }}>Order ID</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Crop Produce</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Farmer</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Quantity</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Total Amount</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Status</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {buyerOrders.map((ord) => (
-                  <tr key={ord.orderId} style={{ borderBottom: '1px solid var(--surface-border)' }}>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: 'var(--primary-900)' }}>
-                      {ord.orderId}
-                    </td>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{ord.cropName}</td>
-                    <td style={{ padding: '0.85rem 1rem', color: 'var(--text-muted)' }}>{ord.farmerName}</td>
-                    <td style={{ padding: '0.85rem 1rem' }}>{ord.quantity}</td>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: 'var(--primary-800)' }}>
-                      ₹{ord.totalAmount.toLocaleString()}
-                    </td>
-                    <td style={{ padding: '0.85rem 1rem' }}>
-                      <span className={`badge ${ord.status === 'Delivered' ? 'badge-green' : 'badge-amber'}`}>
-                        {ord.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: '0.85rem 1rem' }}>
-                      {ord.status === 'Delivered' ? (
-                        <button
-                          className="btn btn-outline btn-sm"
-                          onClick={() => setSelectedOrderForReview(ord)}
-                        >
-                          ★ Review Crop
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>In Fulfillment</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* REVIEW MODAL */}
-        {selectedOrderForReview && (
-          <div className="modal-overlay" onClick={() => setSelectedOrderForReview(null)}>
-            <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '480px' }}>
-              <div style={{
-                padding: '1.25rem 1.5rem',
-                borderBottom: '1px solid var(--surface-border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center'
-              }}>
-                <h3 style={{ fontSize: '1.2rem', color: 'var(--primary-900)' }}>
-                  ★ Submit Review for {selectedOrderForReview.cropName}
-                </h3>
-                <button onClick={() => setSelectedOrderForReview(null)} style={{ background: 'transparent', border: 'none', fontSize: '1.3rem', cursor: 'pointer' }}>✕</button>
-              </div>
-
-              <form onSubmit={handleReviewSubmit} style={{ padding: '1.5rem' }}>
-                <div className="input-group">
-                  <label className="input-label">Product Rating (1 to 5 Stars)</label>
-                  <div style={{ display: 'flex', gap: '0.5rem', fontSize: '1.8rem', cursor: 'pointer' }}>
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <span
-                        key={star}
-                        onClick={() => setReviewRating(star)}
-                        style={{ color: star <= reviewRating ? '#f59e0b' : '#cbd5e1' }}
-                      >
-                        ★
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="input-group">
-                  <label className="input-label">Quality Feedback & Comments</label>
-                  <textarea
-                    rows="3"
-                    className="textarea-field"
-                    placeholder="Share comments on freshness, taste, and packaging..."
-                    value={reviewComment}
-                    onChange={(e) => setReviewComment(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="flex justify-between items-center" style={{ marginTop: '1.25rem' }}>
-                  <button type="button" className="btn btn-outline" onClick={() => setSelectedOrderForReview(null)}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn btn-primary">
-                    Submit Verified Review
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
+        {!loading && !errorMessage && pagination.totalPages > 1 && <div className="flex justify-between items-center" style={{ marginTop: '1.5rem' }}><button type="button" className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => setPage((currentPage) => currentPage - 1)}>← Previous</button><span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Page {pagination.page} of {pagination.totalPages}</span><button type="button" className="btn btn-outline btn-sm" disabled={page >= pagination.totalPages} onClick={() => setPage((currentPage) => currentPage + 1)}>Next →</button></div>}
       </div>
+      {detailLoading && <div className="toast" role="status"><span>🌿</span><span>Loading order details…</span></div>}
+      {detailError && <div className="toast" role="alert"><span>⚠️</span><span>{detailError}</span></div>}
+      {selectedOrder && <OrderDetailModal order={selectedOrder} onClose={() => setSelectedOrder(null)} onCancelOrder={handleCancelOrder} onCancelSuborder={handleCancelSuborder} cancelling={cancelling} />}
     </div>
   );
 }

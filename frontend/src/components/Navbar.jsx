@@ -6,6 +6,9 @@ export default function Navbar({
   setCurrentPage,
   currentUser,
   setCurrentUser,
+  onLogout,
+  cartItemCount = 0,
+  onOpenCart,
   openAuthModal,
   showToast,
   theme,
@@ -14,9 +17,7 @@ export default function Navbar({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = () => {
-    setCurrentUser(null);
-    setCurrentPage('home');
-    showToast('Logged out successfully');
+    onLogout();
   };
 
   const navTo = (page) => {
@@ -149,6 +150,10 @@ export default function Navbar({
               </button>
             </div>
           )}
+
+          <button className="btn btn-outline btn-sm" onClick={onOpenCart} title="Open cart">
+            🛒 Cart{cartItemCount > 0 ? ` (${cartItemCount})` : ''}
+          </button>
 
           {/* Mobile hamburger button */}
           <button
